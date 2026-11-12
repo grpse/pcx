@@ -209,3 +209,44 @@ See `examples/` for a full catalog and a demo you can run.
 
 No dependency ordering, health checks, readiness probes, or log rotation.
 Use the real process-compose if you need those.
+
+## Process scheduling
+
+By default, pcx starts processes without a concurrency limit. To limit the
+number running at once, add a `scheduling` section:
+
+```yaml
+scheduling:
+  max_parallel: 2          # 0 or omitted means unlimited
+  memory:                  # experimental; optional
+    enabled: true
+    min_available_mb: 1024
+    min_available_percent: 20
+processes:
+  build-api:
+    command: make api
+  build-web:
+    command: make web
+  test:
+    command: make test
+```
+
+Start requests wait in FIFO order, including requests made from the CLI and
+TUI. `pcx status` shows `queued`; `pcx down` removes a waiting request. The
+queue and its detached scheduler persist after the CLI or TUI exits. A running
+process holds a slot until it exits; externally detected processes in the
+same config also count. When `availability.restart` requests another attempt,
+it joins the back of the same queue and must satisfy the concurrency and memory
+limits again. `pcx down` cancels queued and future automatic restarts. A
+long-running service can keep later jobs waiting indefinitely.
+
+The experimental memory option checks available host memory before starting
+each queued process and checks again as memory changes. Both configured
+thresholds must be met; if neither threshold is specified, the default is 20%
+available. Measurements use Linux `MemAvailable` or macOS free, inactive and
+speculative pages. This is a host-wide estimate, not a reservation or a
+per-process memory prediction, and may not reflect container limits. If memory
+cannot be measured or the platform is unsupported, the queue waits. The
+scheduler reads the config again while it waits, so thresholds can be adjusted
+without restarting running processes. Scheduler errors are recorded in the
+session's `.scheduler.log` file under the pcx process state directory.

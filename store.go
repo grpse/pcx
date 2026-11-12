@@ -12,10 +12,13 @@ import (
 
 // Processes belong to pcx, independently of any Herdr server or output view.
 type processSession struct {
-	Name    string            `json:"name"`
-	Config  string            `json:"config"`
-	Derived bool              `json:"derived"`
-	Runs    map[string]Window `json:"runs"`
+	Name       string            `json:"name"`
+	Config     string            `json:"config"`
+	Derived    bool              `json:"derived"`
+	Runs       map[string]Window `json:"runs"`
+	Queue      []string          `json:"queue,omitempty"`
+	Restarts   map[string]string `json:"restarts,omitempty"` // name to monitored run state path
+	RetryAfter map[string]int64  `json:"retry_after,omitempty"`
 }
 
 func processStateDir() (string, error) {
@@ -117,6 +120,31 @@ func (s *Session) adopt() error {
 		if other.Name == mine.Name || !other.Derived || other.Config != s.cfg.Path {
 			continue
 		}
+		movedQueue := false
+		for _, name := range other.Queue {
+			if s.cfg.Processes[name] == nil {
+				continue
+			}
+			found := false
+			for _, queued := range mine.Queue {
+				if queued == name {
+					found = true
+					break
+				}
+			}
+			if !found {
+				mine.Queue = append(mine.Queue, name)
+				if when := other.RetryAfter[name]; when != 0 {
+					if mine.RetryAfter == nil {
+						mine.RetryAfter = map[string]int64{}
+					}
+					mine.RetryAfter[name] = when
+				}
+				movedQueue = true
+			}
+		}
+		other.Queue = nil
+		other.RetryAfter = nil
 		for name, w := range other.Runs {
 			if s.cfg.Processes[name] == nil {
 				continue
@@ -126,11 +154,24 @@ func (s *Session) adopt() error {
 			}
 			mine.Runs[name] = w
 			delete(other.Runs, name)
+			if statePath, ok := other.Restarts[name]; ok && statePath == w.StatePath {
+				if mine.Restarts == nil {
+					mine.Restarts = map[string]string{}
+				}
+				mine.Restarts[name] = statePath
+				delete(other.Restarts, name)
+				movedQueue = true
+			}
 		}
 		if err := saveSession(mine); err != nil {
 			return err
 		}
-		if len(other.Runs) == 0 {
+		if movedQueue {
+			if err := s.startScheduler(); err != nil {
+				return err
+			}
+		}
+		if len(other.Runs) == 0 && len(other.Queue) == 0 {
 			path, err := sessionPath(other.Name)
 			if err != nil {
 				return err
@@ -162,6 +203,9 @@ func (s *Session) ownWindows() map[string]Window {
 	}
 	for name, w := range record.Runs {
 		wins[name] = windowState(w)
+	}
+	for _, name := range record.Queue {
+		wins[name] = Window{Name: name, Dead: true, Queued: true}
 	}
 	return wins
 }
@@ -200,6 +244,9 @@ func (s *Session) start(name string) string {
 		return name + ": unknown process"
 	}
 	before := s.ownWindows()
+	if w, ok := before[name]; ok && w.Queued {
+		return name + ": already queued"
+	}
 	if err := s.adopt(); err != nil {
 		return name + ": " + err.Error()
 	}
@@ -214,6 +261,9 @@ func (s *Session) start(name string) string {
 	}
 	if _, err := s.ensure(); err != nil {
 		return name + ": " + err.Error()
+	}
+	if s.cfg.Scheduling.MaxParallel > 0 || s.cfg.Scheduling.Memory.Enabled {
+		return s.enqueueProcess(name)
 	}
 	w := s.ownWindows()[name]
 	w.Name = name

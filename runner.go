@@ -24,10 +24,11 @@ type runSpec struct {
 	LogPath   string   `json:"log_path"`
 }
 type runState struct {
-	PID      int    `json:"pid"`
-	Dead     bool   `json:"dead"`
-	ExitCode int    `json:"exit_code"`
-	Signal   string `json:"signal,omitempty"`
+	PID        int    `json:"pid"`
+	Dead       bool   `json:"dead"`
+	ExitCode   int    `json:"exit_code"`
+	Signal     string `json:"signal,omitempty"`
+	FinishedAt int64  `json:"finished_at,omitempty"`
 }
 
 // Internal entry points also work in test binaries. Managed commands run
@@ -39,6 +40,8 @@ func init() {
 	switch os.Args[1] {
 	case "__pcx_run":
 		os.Exit(runManaged(os.Args[2]))
+	case "__pcx_schedule":
+		os.Exit(runScheduler(os.Args[2]))
 	case "__pcx_view":
 		os.Exit(runView(os.Args[2]))
 	}
@@ -178,7 +181,7 @@ func runManaged(path string) int {
 	defer signal.Stop(signals)
 	terminal, err := pty.StartWithSize(c, &pty.Winsize{Rows: 40, Cols: 160})
 	if err != nil {
-		_ = writeJSON(spec.StatePath, runState{PID: os.Getpid(), Dead: true, ExitCode: 127})
+		_ = writeJSON(spec.StatePath, runState{PID: os.Getpid(), Dead: true, ExitCode: 127, FinishedAt: time.Now().UnixNano()})
 		fmt.Fprintln(os.Stderr, err)
 		return 127
 	}
@@ -206,6 +209,7 @@ func runManaged(path string) int {
 				<-copied
 			}
 			state.Dead = true
+			state.FinishedAt = time.Now().UnixNano()
 			state.ExitCode = c.ProcessState.ExitCode()
 			if status, ok := c.ProcessState.Sys().(syscall.WaitStatus); ok && status.Signaled() {
 				state.Signal = strings.TrimPrefix(strings.ToLower(status.Signal().String()), "sig")

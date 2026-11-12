@@ -276,6 +276,16 @@ func signalTree(pid int, sig syscall.Signal) {
 	}
 }
 func (s *Session) stop(name string, sig syscall.Signal) string {
+	if err := s.adopt(); err != nil {
+		return name + ": " + err.Error()
+	}
+	queued, err := s.cancelScheduled(name)
+	if err != nil {
+		return name + ": " + err.Error()
+	}
+	if queued {
+		return name + ": removed from queue"
+	}
 	w, ok := s.windowsWith(psTable())[name]
 	if !ok || w.Dead {
 		return name + ": not running"
@@ -293,6 +303,12 @@ func (s *Session) stop(name string, sig syscall.Signal) string {
 	return fmt.Sprintf("%s: sent %v", name, sig)
 }
 func (s *Session) restart(name string) string {
+	if err := s.adopt(); err != nil {
+		return name + ": " + err.Error()
+	}
+	if _, err := s.cancelScheduled(name); err != nil {
+		return name + ": " + err.Error()
+	}
 	w, ok := s.windowsWith(psTable())[name]
 	if ok && !w.Dead {
 		s.stop(name, syscall.SIGTERM)

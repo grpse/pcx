@@ -28,10 +28,20 @@ type Proc struct {
 	Name string `yaml:"-"`
 }
 
+type Scheduling struct {
+	MaxParallel int `yaml:"max_parallel"`
+	Memory      struct {
+		Enabled             bool `yaml:"enabled"`
+		MinAvailableMB      int  `yaml:"min_available_mb"`
+		MinAvailablePercent int  `yaml:"min_available_percent"`
+	} `yaml:"memory"`
+}
+
 type Config struct {
-	Name      string            `yaml:"name"`
-	Vars      map[string]string `yaml:"vars"`
-	Processes map[string]*Proc  `yaml:"processes"`
+	Scheduling Scheduling        `yaml:"scheduling"`
+	Name       string            `yaml:"name"`
+	Vars       map[string]string `yaml:"vars"`
+	Processes  map[string]*Proc  `yaml:"processes"`
 
 	Order   []string `yaml:"-"` // process names in file order
 	Dir     string   `yaml:"-"` // directory of the config file
@@ -79,6 +89,13 @@ func Load(path string) (*Config, error) {
 	}
 	if len(cfg.Processes) == 0 {
 		return nil, fmt.Errorf("%s: no processes", path)
+	}
+
+	if cfg.Scheduling.MaxParallel < 0 || cfg.Scheduling.Memory.MinAvailableMB < 0 || cfg.Scheduling.Memory.MinAvailablePercent < 0 || cfg.Scheduling.Memory.MinAvailablePercent > 100 {
+		return nil, fmt.Errorf("scheduling: max_parallel and memory thresholds must be non-negative; min_available_percent must be at most 100")
+	}
+	if cfg.Scheduling.Memory.Enabled && cfg.Scheduling.Memory.MinAvailableMB == 0 && cfg.Scheduling.Memory.MinAvailablePercent == 0 {
+		cfg.Scheduling.Memory.MinAvailablePercent = 20
 	}
 
 	// Second pass purely to keep the file's process order in the TUI.

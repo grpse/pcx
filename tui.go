@@ -464,6 +464,8 @@ func (m *model) procLine(p *Proc) string {
 	switch {
 	case !ok:
 		return bold.Render(name) + dim.Render(fmt.Sprintf("%-14s", "stopped")) + dim.Render(trunc(p.Description, 40))
+	case w.Queued:
+		return bold.Render(name) + yellow.Render(fmt.Sprintf("%-14s", w.Status())) + dim.Render(trunc(p.Description, 40))
 	case w.Dead:
 		style := yellow // killed by a signal: usually means we stopped it
 		if w.Signal == "" {

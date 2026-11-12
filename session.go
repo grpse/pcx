@@ -147,6 +147,7 @@ type Window struct {
 	ExitCode  int    // -1 when unknown
 	Signal    string // signal name that killed the process ("term"), empty when none
 	External  bool   // running outside our session; no captured output
+	Queued    bool   // waiting for a scheduling slot
 }
 
 type Snapshot struct {
@@ -175,6 +176,8 @@ func (s *Session) snapshot() Snapshot {
 // Status is the one-word state shown by both the CLI and the TUI.
 func (w Window) Status() string {
 	switch {
+	case w.Queued:
+		return "queued"
 	case w.LockPath != "":
 		return "running"
 	case w.External:
