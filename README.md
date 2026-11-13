@@ -64,7 +64,7 @@ found by walking up from the working directory.
 | `H` `L` | scroll command lines toward the start / back to the end |
 | `s` | start |
 | `x` `X` `r` | stop (TERM) · kill (KILL) · restart — each asks `[y/N]` first |
-| `l` | sneak peek: a pane on the right with the highlighted process's live output, which follows the cursor. `l` again closes it |
+| `l` | sneak peek: a pane on the right with the highlighted process's live output, which follows the cursor. Scroll the peek pane to browse older lines; scroll back to the bottom to follow live output. `l` again closes it |
 | `o` | open the process's live output — then pick `p`ane, `t`ab or `w`orkspace |
 | `M` | show or hide the executed command tree below peek/output (hidden until you press it) |
 | `D` | show or hide internal process-manager diagnostics in a pane below the TUI |
