@@ -281,6 +281,48 @@ func TestHerdrPreviewAndDebugDoNotStopProcesses(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitRendered(t, s, s.peekPane, "new-live-output")
+	// Exercise the actual pane input path and keep the view-only clear across
+	// process switches, then verify reopening restores the captured log.
+	logBefore, err := os.ReadFile(s.Windows()["worker"].LogPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitBlank := func() {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			out, err := s.views.output("pane", "read", s.peekPane, "--source", "visible", "--format", "text")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.TrimSpace(string(out)) == "" {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatal("peek did not clear")
+	}
+	if err := s.views.call(nil, "pane", "send-keys", s.peekPane, "ctrl+l"); err != nil {
+		t.Fatal(err)
+	}
+	waitBlank()
+	if err := s.Peek("other"); err != nil {
+		t.Fatal(err)
+	}
+	waitRendered(t, s, s.peekPane, "pcx-other-preview")
+	if err := s.Peek("worker"); err != nil {
+		t.Fatal(err)
+	}
+	waitBlank()
+	logAfter, err := os.ReadFile(s.Windows()["worker"].LogPath)
+	if err != nil || string(logAfter) != string(logBefore) {
+		t.Fatalf("clearing changed captured output: %q -> %q (%v)", logBefore, logAfter, err)
+	}
+	s.PeekClose()
+	if err := s.Peek("worker"); err != nil {
+		t.Fatal(err)
+	}
+	waitRendered(t, s, s.peekPane, "new-live-output")
 	if err := s.ShowCommands("worker"); err != nil {
 		t.Fatal(err)
 	}

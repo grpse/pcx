@@ -1,0 +1,12 @@
+goos: linux
+goarch: amd64
+pkg: github.com/gilbertoribeiro/process-compose-x
+cpu: Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+BenchmarkLogViewEnter         	   10000	     56590 ns/op	   30512 B/op	     163 allocs/op
+BenchmarkLogViewEnter         	   10580	     55418 ns/op	   30512 B/op	     163 allocs/op
+BenchmarkLogViewEnter         	    9427	     54484 ns/op	   30512 B/op	     163 allocs/op
+BenchmarkLogViewRepeatedClear 	    9206	     60658 ns/op	   35360 B/op	     163 allocs/op
+BenchmarkLogViewRepeatedClear 	    9008	     56013 ns/op	   35360 B/op	     163 allocs/op
+BenchmarkLogViewRepeatedClear 	    9248	     62466 ns/op	   35360 B/op	     163 allocs/op
+PASS
+ok  	github.com/gilbertoribeiro/process-compose-x	6.001s

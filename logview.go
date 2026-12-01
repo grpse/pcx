@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -23,6 +24,11 @@ type logPage struct {
 type logSpace struct {
 	offset int64
 	lines  int
+}
+
+type logDisplayState struct {
+	spaces []logSpace
+	size   int64
 }
 
 // readLogPage reads complete logical lines beginning at a known line boundary.
@@ -89,6 +95,7 @@ type logView struct {
 	follow             bool
 	err                error
 	spaces             []logSpace
+	displayStates      map[string]logDisplayState
 }
 
 // Insert viewer-only line breaks at the file offsets where keys were pressed.
@@ -97,15 +104,25 @@ func (m *logView) decorate(p logPage) logPage {
 	if len(m.spaces) == 0 {
 		return p
 	}
+	// Markers are added in file-offset order. Ignore markers outside this
+	// page rather than scanning the entire history for each displayed line.
+	first := sort.Search(len(m.spaces), func(i int) bool { return m.spaces[i].offset >= p.start })
+	last := sort.Search(len(m.spaces), func(i int) bool { return m.spaces[i].offset > p.end })
+	if first == last {
+		return p
+	}
+	spaces := m.spaces[first:last]
 	var lines []string
 	pos := p.start
+	spaceIndex := 0
 	for _, raw := range p.raw {
 		end := pos + int64(len(raw))
 		start := pos
-		for _, space := range m.spaces {
-			if space.offset <= pos || space.offset > end {
-				continue
-			}
+		for spaceIndex < len(spaces) && spaces[spaceIndex].offset <= pos {
+			spaceIndex++
+		}
+		for spaceIndex < len(spaces) && spaces[spaceIndex].offset <= end {
+			space := spaces[spaceIndex]
 			part := raw[start-pos : space.offset-pos]
 			part = strings.TrimSuffix(strings.TrimSuffix(part, "\n"), "\r")
 			lines = append(lines, part)
@@ -113,6 +130,7 @@ func (m *logView) decorate(p logPage) logPage {
 				lines = append(lines, "")
 			}
 			start = space.offset
+			spaceIndex++
 		}
 		if start < end {
 			part := raw[start-pos:]
@@ -125,7 +143,7 @@ func (m *logView) decorate(p logPage) logPage {
 	}
 	// A key press on an empty file has no log line to attach to.
 	if p.start == 0 {
-		for _, space := range m.spaces {
+		for _, space := range spaces {
 			if space.offset == 0 {
 				lines = append(make([]string, space.lines), lines...)
 			}
@@ -144,7 +162,7 @@ func (m *logView) previousPage(f *os.File, end int64) (logPage, error) {
 	return m.decorate(p), err
 }
 
-func (m *logView) addSpace(lines int) {
+func (m *logView) addSpace(lines int, clear bool) {
 	if m.path == "" {
 		return
 	}
@@ -163,7 +181,15 @@ func (m *logView) addSpace(lines int) {
 		m.spaces = nil
 	}
 	if n := len(m.spaces); n > 0 && m.spaces[n-1].offset == info.Size() {
-		m.spaces[n-1].lines += lines
+		if clear {
+			// Clearing an already blank screen does not add unbounded empty
+			// scrollback; existing Enter presses still count toward the clear.
+			if m.spaces[n-1].lines < lines {
+				m.spaces[n-1].lines = lines
+			}
+		} else {
+			m.spaces[n-1].lines += lines
+		}
 	} else {
 		m.spaces = append(m.spaces, logSpace{offset: info.Size(), lines: lines})
 	}
@@ -308,13 +334,13 @@ func (m logView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "enter":
-			m.addSpace(1)
+			m.addSpace(1, false)
 		case "ctrl+l", "ctrl+k":
 			lines := m.height
 			if lines < 1 {
 				lines = 1
 			}
-			m.addSpace(lines)
+			m.addSpace(lines, true)
 		case "up", "k":
 			m.scroll(-1)
 		case "down", "j":
@@ -356,13 +382,20 @@ func (m logView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		changed := spec.LogPath != m.path
 		if changed {
+			if m.displayStates == nil {
+				m.displayStates = make(map[string]logDisplayState)
+			}
+			if m.path != "" {
+				m.displayStates[m.path] = logDisplayState{spaces: m.spaces, size: m.size}
+			}
+			state := m.displayStates[spec.LogPath]
 			m.path = spec.LogPath
 			m.pages = nil
 			m.left = 0
-			m.size = 0
+			m.size = state.size
 			m.follow = true
 			m.err = nil
-			m.spaces = nil
+			m.spaces = state.spaces
 		}
 		f, e := os.Open(m.path)
 		if e != nil {

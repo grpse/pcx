@@ -2,8 +2,10 @@ package main
 
 import (
 	"fmt"
+	"math/rand"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -303,7 +305,7 @@ func TestLogViewEnterInPartialLine(t *testing.T) {
 	}
 }
 
-func TestLogViewEmptyAndSwitchResetTemporarySpacing(t *testing.T) {
+func TestLogViewEmptyAndSwitchPreservesTemporarySpacing(t *testing.T) {
 	dir := t.TempDir()
 	first, second, spec := filepath.Join(dir, "first"), filepath.Join(dir, "second"), filepath.Join(dir, "view.json")
 	if err := os.WriteFile(first, nil, 0600); err != nil {
@@ -341,8 +343,58 @@ func TestLogViewEmptyAndSwitchResetTemporarySpacing(t *testing.T) {
 	}
 	updated, _ = m.Update(logTick(time.Now()))
 	m = updated.(logView)
-	if got := m.View(); got != "new" {
+	if got := m.View(); got != "\nnew" {
 		t.Fatalf("switch back: %q", got)
+	}
+}
+
+func TestLogViewClearPersistsAcrossProcessSwitches(t *testing.T) {
+	dir := t.TempDir()
+	first, second, spec := filepath.Join(dir, "first"), filepath.Join(dir, "second"), filepath.Join(dir, "view.json")
+	for path, content := range map[string]string{first: "first\n", second: "second\n"} {
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writeJSON(spec, viewSpec{LogPath: first}); err != nil {
+		t.Fatal(err)
+	}
+	m := logView{spec: spec, height: 3, width: 80, follow: true}
+	tick := func() { updated, _ := m.Update(logTick(time.Now())); m = updated.(logView) }
+	switchTo := func(path string) {
+		t.Helper()
+		if err := writeJSON(spec, viewSpec{LogPath: path}); err != nil {
+			t.Fatal(err)
+		}
+		tick()
+	}
+	tick()
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyCtrlL})
+	m = updated.(logView)
+	switchTo(second)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(logView)
+	switchTo(first)
+	if got := strings.TrimSpace(m.View()); got != "" {
+		t.Fatalf("clear lost on switching back: %q", got)
+	}
+	switchTo(second)
+	if got := m.View(); got != "second\n" {
+		t.Fatalf("spacing lost on switching back: %q", got)
+	}
+	// Closing and reopening the pane creates a fresh model.
+	fresh := logView{spec: spec, height: 3, width: 80, follow: true}
+	updated, _ = fresh.Update(logTick(time.Now()))
+	if got := updated.(logView).View(); got != "second" {
+		t.Fatalf("reopened pane retained spacing: %q", got)
+	}
+	// Truncation invalidates offsets saved for a process while it was hidden.
+	if err := os.WriteFile(first, []byte("x\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	switchTo(first)
+	if got := m.View(); got != "x" {
+		t.Fatalf("truncated file retained stale clear offsets: %q", got)
 	}
 }
 
@@ -375,5 +427,99 @@ func TestLogViewTemporarySpacingWithPagedScroll(t *testing.T) {
 	m = updated.(logView)
 	if got := strings.TrimSpace(m.View()); got != "" {
 		t.Fatalf("end after clear: %q", got)
+	}
+}
+
+func TestLogDecorationMatchesReference(t *testing.T) {
+	// Compare the indexed implementation with a simple scan across many page
+	// boundaries and marker positions, including empty and partial log lines.
+	rng := rand.New(rand.NewSource(42))
+	for iteration := 0; iteration < 500; iteration++ {
+		start := int64(rng.Intn(5))
+		p := logPage{start: start, end: start}
+		for i := 0; i < 20; i++ {
+			raw := strings.Repeat("x", rng.Intn(7)) + "\n"
+			p.raw = append(p.raw, raw)
+			p.lines = append(p.lines, strings.TrimSuffix(raw, "\n"))
+			p.end += int64(len(raw))
+		}
+		spaces := []logSpace{}
+		for offset := int64(0); offset <= p.end+5; offset++ {
+			if rng.Intn(7) == 0 {
+				spaces = append(spaces, logSpace{offset: offset, lines: 1 + rng.Intn(3)})
+			}
+		}
+		if len(spaces) == 0 {
+			continue
+		}
+		want := referenceDecoratedLines(p, spaces)
+		got := (&logView{spaces: spaces}).decorate(p).lines
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("iteration %d: got %#v, want %#v (page %d:%d, spaces %#v)", iteration, got, want, p.start, p.end, spaces)
+		}
+	}
+}
+
+func referenceDecoratedLines(p logPage, spaces []logSpace) []string {
+	var lines []string
+	pos := p.start
+	for _, raw := range p.raw {
+		end, start := pos+int64(len(raw)), pos
+		for _, space := range spaces {
+			if space.offset <= pos || space.offset > end {
+				continue
+			}
+			part := raw[start-pos : space.offset-pos]
+			lines = append(lines, strings.TrimSuffix(strings.TrimSuffix(part, "\n"), "\r"))
+			for i := 1; i < space.lines; i++ {
+				lines = append(lines, "")
+			}
+			start = space.offset
+		}
+		if start < end {
+			lines = append(lines, strings.TrimSuffix(strings.TrimSuffix(raw[start-pos:], "\n"), "\r"))
+		} else {
+			lines = append(lines, "")
+		}
+		pos = end
+	}
+	if p.start == 0 {
+		for _, space := range spaces {
+			if space.offset == 0 {
+				lines = append(make([]string, space.lines), lines...)
+			}
+		}
+	}
+	return lines
+}
+
+func TestLogViewRepeatedClearDoesNotAccumulateBlankLines(t *testing.T) {
+	dir := t.TempDir()
+	path, spec := filepath.Join(dir, "output.log"), filepath.Join(dir, "view.json")
+	if err := os.WriteFile(path, []byte("original\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeJSON(spec, viewSpec{LogPath: path}); err != nil {
+		t.Fatal(err)
+	}
+	m := logView{spec: spec, height: 5, width: 80, follow: true}
+	updated, _ := m.Update(logTick(time.Now()))
+	m = updated.(logView)
+	for i := 0; i < 100; i++ {
+		updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlL})
+		m = updated.(logView)
+	}
+	if len(m.spaces) != 1 || m.spaces[0].lines != 5 || m.lineCount() != 6 {
+		t.Fatalf("repeated clear accumulated spacing: %#v, %d lines", m.spaces, m.lineCount())
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(logView)
+	if m.spaces[0].lines != 6 {
+		t.Fatalf("enter lost after clearing: %#v", m.spaces)
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlL})
+	m = updated.(logView)
+	if m.spaces[0].lines != 6 {
+		t.Fatalf("clear discarded Enter spacing: %#v", m.spaces)
 	}
 }
