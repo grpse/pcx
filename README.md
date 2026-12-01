@@ -173,12 +173,12 @@ clears the visible screen. These are temporary view changes: the captured log
 is unchanged, the spacing is remembered when switching between processes, and
 reopening the view shows the original output again.
 
-On macOS, Command+K is normally handled by the terminal and is not sent to
-pcx. To use it for the view's clear action, bind Command+K in your terminal to
+Command+K clears the view when the terminal and multiplexer forward Command
+key events using the Kitty keyboard protocol. Some terminals handle Command+K
+themselves instead. If it does not reach pcx, bind Command+K in the terminal to
 send Ctrl+L (byte `0x0c`). For example, in iTerm2 set a profile key mapping to
 **Send Hex Code** `0x0c`; in Ghostty add `keybind = super+k=text:\x0c` to its
-configuration. The mapping applies to the terminal, not only to pcx. Some
-multiplexers may also need configuration to pass the key through.
+configuration. This mapping applies to the terminal, not only to pcx.
 
 Closing any output view leaves its process running. Restarting a process keeps
 its output file, so an open tail continues following the replacement. These

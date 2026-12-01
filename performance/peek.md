@@ -88,3 +88,26 @@ Raw previous-scan samples:
 [2026-12-01-linux-amd64-before-marker-lookup.txt](results/2026-12-01-linux-amd64-before-marker-lookup.txt).
 The outside-page workloads are targeted worst-case tests, not measurements of
 normal typing or end-to-end pane latency.
+
+## Command+K keyboard handling: 2026-12-01, Linux amd64
+
+Compared on the same host and Go version, using the same command and fixture as
+above, after adding Kitty keyboard-protocol handling to the viewer. These
+measurements include model rendering and updates, not terminal keyboard delivery
+or actual drawing. Raw samples:
+[2026-12-01-linux-amd64-cmd-k.txt](results/2026-12-01-linux-amd64-cmd-k.txt).
+Values are medians of three samples; allocation counts and bytes were unchanged.
+No latency median moved by the 20% investigation threshold.
+
+| Benchmark | Baseline ns/op | Command+K ns/op | B/op | allocs/op |
+| --- | ---: | ---: | ---: | ---: |
+| Render | 71,855 | 78,108 | 21,024 | 208 |
+| Open | 65,969 | 67,454 | 27,249 | 164 |
+| Switch | 59,456 | 61,455 | 24,313 | 167 |
+| Clear | 57,695 | 54,533 | 35,376 | 164 |
+| Enter | 55,418 | 53,378 | 30,512 | 163 |
+| Repeated clear | 60,658 | 55,148 | 35,360 | 163 |
+| Decorate: 0 markers outside page | 9.796 | 9.771 | 0 | 0 |
+| Decorate: 100 markers outside page | 22.00 | 21.03 | 0 | 0 |
+| Decorate: 10,000 markers outside page | 36.26 | 36.44 | 0 | 0 |
+| Decorate: 1,000 markers in page | 33,548 | 35,276 | 59,760 | 12 |

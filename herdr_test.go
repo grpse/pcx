@@ -302,7 +302,7 @@ func TestHerdrPreviewAndDebugDoNotStopProcesses(t *testing.T) {
 		}
 		t.Fatal("peek did not clear")
 	}
-	if err := s.views.call(nil, "pane", "send-keys", s.peekPane, "ctrl+l"); err != nil {
+	if err := s.views.call(nil, "pane", "send-keys", s.peekPane, "cmd+k"); err != nil {
 		t.Fatal(err)
 	}
 	waitBlank()
@@ -317,6 +317,21 @@ func TestHerdrPreviewAndDebugDoNotStopProcesses(t *testing.T) {
 	logAfter, err := os.ReadFile(s.Windows()["worker"].LogPath)
 	if err != nil || string(logAfter) != string(logBefore) {
 		t.Fatalf("clearing changed captured output: %q -> %q (%v)", logBefore, logAfter, err)
+	}
+	s.PeekClose()
+	if err := s.Peek("worker"); err != nil {
+		t.Fatal(err)
+	}
+	waitRendered(t, s, s.peekPane, "new-live-output")
+	if err := s.views.call(nil, "pane", "send-keys", s.peekPane, "ctrl+l"); err != nil {
+		t.Fatal(err)
+	}
+	waitBlank()
+	if err := s.views.call(nil, "pane", "send-keys", s.peekPane, "ctrl+c"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.views.waitForShell(s.peekPane); err != nil {
+		t.Fatalf("Ctrl+C did not return to the shell: %v", err)
 	}
 	s.PeekClose()
 	if err := s.Peek("worker"); err != nil {

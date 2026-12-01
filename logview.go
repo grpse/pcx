@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -319,7 +321,55 @@ func (m *logView) scroll(delta int) {
 	m.follow = len(m.pages) == 0 || (m.pages[len(m.pages)-1].end == m.size && m.top == max)
 	m.evict()
 }
+
+// Bubble Tea v1 exposes unsupported CSI sequences as an unexported byte-slice
+// message. Decode only its Kitty keyboard messages for shortcuts used here.
+// This can be removed when the viewer uses a version with public key modifiers.
+func viewKittyKey(msg tea.Msg) (tea.KeyMsg, bool) {
+	v := reflect.ValueOf(msg)
+	if !v.IsValid() || v.Type().PkgPath() != "github.com/charmbracelet/bubbletea" ||
+		v.Type().Name() != "unknownCSISequenceMsg" || v.Kind() != reflect.Slice {
+		return tea.KeyMsg{}, false
+	}
+	seq := string(v.Bytes())
+	if !strings.HasPrefix(seq, "\x1b[") || !strings.HasSuffix(seq, "u") {
+		return tea.KeyMsg{}, false
+	}
+	parts := strings.Split(seq[2:len(seq)-1], ";")
+	if len(parts) != 2 {
+		return tea.KeyMsg{}, false
+	}
+	key, err := strconv.Atoi(parts[0])
+	if err != nil {
+		return tea.KeyMsg{}, false
+	}
+	modifierParts := strings.Split(parts[1], ":")
+	if len(modifierParts) > 2 || (len(modifierParts) == 2 && modifierParts[1] != "1" && modifierParts[1] != "2") {
+		return tea.KeyMsg{}, false
+	}
+	modifier, err := strconv.Atoi(modifierParts[0])
+	if err != nil || modifier < 1 {
+		return tea.KeyMsg{}, false
+	}
+	// Ignore Num Lock and Caps Lock; reject unrelated modifier combinations.
+	mods := (modifier - 1) &^ (64 | 128)
+	switch {
+	case key == 'k' && mods == 8: // Super is Command on macOS.
+		return tea.KeyMsg{Type: tea.KeyCtrlL}, true
+	case key == 'k' && mods == 4:
+		return tea.KeyMsg{Type: tea.KeyCtrlK}, true
+	case key == 'l' && mods == 4:
+		return tea.KeyMsg{Type: tea.KeyCtrlL}, true
+	case key == 'c' && mods == 4:
+		return tea.KeyMsg{Type: tea.KeyCtrlC}, true
+	}
+	return tea.KeyMsg{}, false
+}
+
 func (m logView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if key, ok := viewKittyKey(msg); ok {
+		msg = key
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
@@ -499,9 +549,35 @@ func (m logView) View() string {
 	}
 	return b.String()
 }
+
+// Keep Kitty keyboard mode scoped to the alternate screen. Embedding the file
+// preserves its descriptor for Bubble Tea's terminal size and raw-mode checks.
+type viewTerminalOutput struct{ *os.File }
+
+func (out viewTerminalOutput) Write(p []byte) (int, error) {
+	if string(p) == ansi.SetAltScreenSaveCursorMode || string(p) == ansi.ResetAltScreenSaveCursorMode {
+		return out.WriteString(string(p))
+	}
+	return out.File.Write(p)
+}
+
+func (out viewTerminalOutput) WriteString(s string) (int, error) {
+	originalLen := len(s)
+	switch s {
+	case ansi.SetAltScreenSaveCursorMode:
+		s += "\x1b[>1u"
+	case ansi.ResetAltScreenSaveCursorMode:
+		s = "\x1b[<u" + s
+	}
+	if _, err := out.File.WriteString(s); err != nil {
+		return 0, err
+	}
+	return originalLen, nil
+}
+
 func runView(path string) int {
 	defer os.Remove(path)
-	_, err := tea.NewProgram(logView{spec: path, follow: true}, tea.WithAltScreen()).Run()
+	_, err := tea.NewProgram(logView{spec: path, follow: true}, tea.WithAltScreen(), tea.WithOutput(viewTerminalOutput{os.Stdout})).Run()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
