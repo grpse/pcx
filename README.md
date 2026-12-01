@@ -32,6 +32,12 @@ Alternatively, try to run `pcx`, then open **System Settings → Privacy &
 Security** and choose **Open Anyway**. Only bypass Gatekeeper when you trust the
 source you built.
 
+If macOS reports `Killed: 9` immediately after reinstalling, an older installer
+may have overwritten the previous executable in place, leaving stale cached
+code-signing information. Reinstall with the current `install.sh`, which stages
+the new binary and replaces the old file atomically. A macOS crash report that
+mentions `Code Signature Invalid` can confirm this cause.
+
 ## Use
 
 ```sh

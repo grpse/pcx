@@ -16,17 +16,22 @@ echo "building $out"
 (cd "$root" && go build -o "$out" .)
 
 mkdir -p "$bindir"
-cp "$out" "$bindir/pcx"
-chmod 755 "$bindir/pcx"
+# Never overwrite an executable in place. macOS caches code-signing data by
+# file identity, and in-place updates can cause the new binary to be killed.
+# Stage in the destination directory so the final rename is atomic.
+staged="$(mktemp "$bindir/.pcx-install.XXXXXX")"
+trap 'rm -f "$staged"' EXIT
+cp "$out" "$staged"
+chmod 755 "$staged"
 
 # A repository downloaded through a browser can carry Gatekeeper's quarantine
 # attribute. It may be copied onto this locally built binary, making macOS
 # report that Apple cannot verify it. Removing it here is limited to the
 # executable we just compiled from this checkout.
 if [[ "$(uname -s)" == "Darwin" ]] && command -v xattr >/dev/null 2>&1; then
-	if xattr -p com.apple.quarantine "$bindir/pcx" >/dev/null 2>&1; then
+	if xattr -p com.apple.quarantine "$staged" >/dev/null 2>&1; then
 		echo "removing macOS quarantine from locally built pcx"
-		if ! xattr -d com.apple.quarantine "$bindir/pcx"; then
+		if ! xattr -d com.apple.quarantine "$staged"; then
 			cat >&2 <<EOF
 warning: macOS quarantine could not be removed.
 Run:
@@ -38,6 +43,8 @@ EOF
 		fi
 	fi
 fi
+
+mv -f "$staged" "$bindir/pcx"
 
 echo "installed $bindir/pcx"
 
