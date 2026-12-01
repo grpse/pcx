@@ -162,6 +162,10 @@ beginning, End resumes following, and left/right scroll long lines. Mouse text
 selection works normally in the terminal. Quiet commands show “No output yet” until they write
 something. The shell prompt and pcx's launcher are hidden.
 
+In a focused output view, Enter adds a blank line and Ctrl+L (or Ctrl+K)
+clears the visible screen. These are temporary view changes: the captured log
+is unchanged, and reopening the view shows the original output again.
+
 Closing any output view leaves its process running. Restarting a process keeps
 its output file, so an open tail continues following the replacement. These
 views display output; they do not send keyboard input to the managed command.

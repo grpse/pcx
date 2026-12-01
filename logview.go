@@ -17,6 +17,12 @@ const logPageLines = 128
 type logPage struct {
 	start, end int64
 	lines      []string
+	raw        []string
+}
+
+type logSpace struct {
+	offset int64
+	lines  int
 }
 
 // readLogPage reads complete logical lines beginning at a known line boundary.
@@ -27,6 +33,7 @@ func readLogPage(f *os.File, start, end int64) (logPage, error) {
 		line, err := r.ReadString('\n')
 		if len(line) > 0 {
 			p.end += int64(len(line))
+			p.raw = append(p.raw, line)
 			p.lines = append(p.lines, strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r"))
 		}
 		if err != nil {
@@ -81,6 +88,86 @@ type logView struct {
 	size               int64
 	follow             bool
 	err                error
+	spaces             []logSpace
+}
+
+// Insert viewer-only line breaks at the file offsets where keys were pressed.
+// The captured bytes remain unchanged, and the markers live only in this view.
+func (m *logView) decorate(p logPage) logPage {
+	if len(m.spaces) == 0 {
+		return p
+	}
+	var lines []string
+	pos := p.start
+	for _, raw := range p.raw {
+		end := pos + int64(len(raw))
+		start := pos
+		for _, space := range m.spaces {
+			if space.offset <= pos || space.offset > end {
+				continue
+			}
+			part := raw[start-pos : space.offset-pos]
+			part = strings.TrimSuffix(strings.TrimSuffix(part, "\n"), "\r")
+			lines = append(lines, part)
+			for i := 0; i < space.lines-1; i++ {
+				lines = append(lines, "")
+			}
+			start = space.offset
+		}
+		if start < end {
+			part := raw[start-pos:]
+			lines = append(lines, strings.TrimSuffix(strings.TrimSuffix(part, "\n"), "\r"))
+		} else if start == end {
+			// The last inserted break has an empty line after it.
+			lines = append(lines, "")
+		}
+		pos = end
+	}
+	// A key press on an empty file has no log line to attach to.
+	if p.start == 0 {
+		for _, space := range m.spaces {
+			if space.offset == 0 {
+				lines = append(make([]string, space.lines), lines...)
+			}
+		}
+	}
+	p.lines = lines
+	return p
+}
+
+func (m *logView) page(f *os.File, start, end int64) (logPage, error) {
+	p, err := readLogPage(f, start, end)
+	return m.decorate(p), err
+}
+func (m *logView) previousPage(f *os.File, end int64) (logPage, error) {
+	p, err := previousLogPage(f, end)
+	return m.decorate(p), err
+}
+
+func (m *logView) addSpace(lines int) {
+	if m.path == "" {
+		return
+	}
+	f, err := os.Open(m.path)
+	if err != nil {
+		m.err = err
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		m.err = err
+		return
+	}
+	if info.Size() < m.size {
+		m.spaces = nil
+	}
+	if n := len(m.spaces); n > 0 && m.spaces[n-1].offset == info.Size() {
+		m.spaces[n-1].lines += lines
+	} else {
+		m.spaces = append(m.spaces, logSpace{offset: info.Size(), lines: lines})
+	}
+	m.reset(f, info.Size())
 }
 
 func (m logView) Init() tea.Cmd { return nextLogTick() }
@@ -96,11 +183,13 @@ func (m *logView) reset(f *os.File, size int64) {
 	m.top = 0
 	m.size = size
 	if size > 0 {
-		p, err := previousLogPage(f, size)
+		p, err := m.previousPage(f, size)
 		m.err = err
 		if err == nil {
 			m.pages = []logPage{p}
 		}
+	} else if len(m.spaces) > 0 {
+		m.pages = []logPage{m.decorate(logPage{})}
 	}
 	m.bottom(f)
 }
@@ -110,7 +199,7 @@ func (m *logView) bottom(f *os.File) {
 		h = 1
 	}
 	for m.lineCount() < h && len(m.pages) > 0 && m.pages[0].start > 0 {
-		p, err := previousLogPage(f, m.pages[0].start)
+		p, err := m.previousPage(f, m.pages[0].start)
 		if err != nil {
 			m.err = err
 			break
@@ -168,7 +257,7 @@ func (m *logView) scroll(delta int) {
 	defer f.Close()
 	if delta < 0 {
 		for m.top+delta < 0 && len(m.pages) > 0 && m.pages[0].start > 0 {
-			p, e := previousLogPage(f, m.pages[0].start)
+			p, e := m.previousPage(f, m.pages[0].start)
 			if e != nil {
 				m.err = e
 				break
@@ -182,7 +271,7 @@ func (m *logView) scroll(delta int) {
 			h = 1
 		}
 		for m.top+delta+h > m.lineCount() && len(m.pages) > 0 && m.pages[len(m.pages)-1].end < m.size {
-			p, e := readLogPage(f, m.pages[len(m.pages)-1].end, m.size)
+			p, e := m.page(f, m.pages[len(m.pages)-1].end, m.size)
 			if e != nil || len(p.lines) == 0 {
 				m.err = e
 				break
@@ -218,6 +307,14 @@ func (m logView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.KeyMsg:
 		switch msg.String() {
+		case "enter":
+			m.addSpace(1)
+		case "ctrl+l", "ctrl+k":
+			lines := m.height
+			if lines < 1 {
+				lines = 1
+			}
+			m.addSpace(lines)
 		case "up", "k":
 			m.scroll(-1)
 		case "down", "j":
@@ -230,7 +327,7 @@ func (m logView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.left++
 		case "home", "g":
 			if f, e := os.Open(m.path); e == nil {
-				p, err := readLogPage(f, 0, m.size)
+				p, err := m.page(f, 0, m.size)
 				f.Close()
 				if err != nil {
 					m.err = err
@@ -265,6 +362,7 @@ func (m logView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.size = 0
 			m.follow = true
 			m.err = nil
+			m.spaces = nil
 		}
 		f, e := os.Open(m.path)
 		if e != nil {
@@ -274,6 +372,9 @@ func (m logView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if e != nil {
 				m.err = e
 			} else if changed || info.Size() < m.size || (m.follow && info.Size() != m.size) {
+				if info.Size() < m.size {
+					m.spaces = nil
+				}
 				m.err = nil
 				m.reset(f, info.Size())
 			} else if info.Size() != m.size {
@@ -282,7 +383,7 @@ func (m logView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.size = info.Size()
 				if len(m.pages) > 0 && m.pages[len(m.pages)-1].end == old {
 					i := len(m.pages) - 1
-					p, e := readLogPage(f, m.pages[i].start, m.size)
+					p, e := m.page(f, m.pages[i].start, m.size)
 					if e == nil {
 						m.pages[i] = p
 					} else {
@@ -296,6 +397,41 @@ func (m logView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	return m, nil
 }
+
+// Keep SGR styling while discarding cursor movement, terminal control strings,
+// and other commands that could corrupt the view.
+func cleanLogLine(s string) (string, bool) {
+	var out strings.Builder
+	var state byte
+	styled := false
+	for len(s) > 0 {
+		seq, _, n, next := ansi.DecodeSequence(s, state, nil)
+		if n == 0 {
+			break
+		}
+		state = next
+		s = s[n:]
+		if strings.HasPrefix(seq, "\x1b[") && strings.HasSuffix(seq, "m") && state == ansi.NormalState {
+			valid := true
+			for _, c := range seq[2 : len(seq)-1] {
+				if (c < '0' || c > '9') && c != ';' && c != ':' {
+					valid = false
+					break
+				}
+			}
+			if valid {
+				out.WriteString(seq)
+				styled = true
+			}
+		} else if seq == "\t" {
+			out.WriteByte(' ')
+		} else if state == ansi.NormalState && len(seq) > 0 && (seq[0] >= 0x20 && seq[0] < 0x7f || seq[0] >= 0xc0) {
+			out.WriteString(seq)
+		}
+	}
+	return out.String(), styled
+}
+
 func (m logView) View() string {
 	if m.err != nil {
 		return m.err.Error()
@@ -306,23 +442,16 @@ func (m logView) View() string {
 	var b strings.Builder
 	line := 0
 	shown := 0
+	styled := false
 	for _, p := range m.pages {
 		for _, s := range p.lines {
 			if line >= m.top && shown < m.height {
 				if shown > 0 {
 					b.WriteByte('\n')
 				}
-				// Output may contain cursor movement and other terminal controls. Treat
-				// the log as text so those controls cannot overwrite the view.
-				s = strings.Map(func(r rune) rune {
-					if r == '\t' {
-						return ' '
-					}
-					if r < 32 || r == 127 {
-						return -1
-					}
-					return r
-				}, ansi.Strip(s))
+				var hasStyle bool
+				s, hasStyle = cleanLogLine(s)
+				styled = styled || hasStyle
 				if m.width > 0 {
 					s = ansi.Cut(s, m.left, m.left+m.width)
 				}
@@ -331,6 +460,9 @@ func (m logView) View() string {
 			}
 			line++
 		}
+	}
+	if styled {
+		b.WriteString("\x1b[0m")
 	}
 	return b.String()
 }
