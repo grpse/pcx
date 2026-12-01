@@ -88,7 +88,7 @@ func (s *Session) launch(w Window, p *Proc) error {
 	defer os.Remove(specPath)
 	w.StatePath = specPath + ".state"
 	if w.LogPath == "" {
-		w.LogPath = specPath + ".log"
+		w.LogPath = filepath.Join(dir, "output-"+hash([]byte(s.cfg.Name+"\x00"+p.WorkingDir+"\x00"+w.Name))+".log")
 	}
 	w.Dead, w.ExitCode = true, -1
 	flags := windowEnv(p)
@@ -115,11 +115,16 @@ func (s *Session) launch(w Window, p *Proc) error {
 	if err != nil {
 		return err
 	}
-	log, err := os.OpenFile(w.LogPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	log, err := os.OpenFile(w.LogPath, os.O_CREATE|os.O_TRUNC|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
 	defer log.Close()
+	// A fast restart can refill a truncated file before tail notices that it
+	// shrank. Give open viewers a new run identifier so they restart their tail.
+	if err := writeJSON(w.LogPath+".generation", w.StatePath); err != nil {
+		return err
+	}
 	command := exec.Command(exe, "__pcx_run", specPath)
 	command.Stdout, command.Stderr = log, log
 	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
