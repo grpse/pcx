@@ -156,11 +156,7 @@ func TestCapturedLogsExitStatusAndRestart(t *testing.T) {
 	previousPID := w.PID
 	w2 := waitFor2(t, s, name, func(w Window) bool { return w.Dead && w.ExitCode == 7 && w.PID != previousPID })
 	if w2.LogPath != w.LogPath || w2.StatePath == w.StatePath {
-		t.Fatalf("restart changed the log path or reused exit state: %+v -> %+v", w, w2)
-	}
-	output, err = s.Logs(name, 100)
-	if err != nil || strings.Count(output, "tty-output") != 1 {
-		t.Fatalf("restart did not start a fresh log: %q %v", output, err)
+		t.Fatalf("restart lost log history or reused exit state: %+v -> %+v", w, w2)
 	}
 }
 
@@ -276,20 +272,7 @@ func TestHerdrPreviewAndDebugDoNotStopProcesses(t *testing.T) {
 	if err := s.Peek("quiet"); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		out, err := s.views.output("pane", "read", s.peekPane, "--format", "text", "--lines", "100")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if strings.TrimSpace(string(out)) == "" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("quiet process did not clear the pane: %q", out)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitRendered(t, s, s.peekPane, "No output yet")
 	if err := s.Peek("worker"); err != nil {
 		t.Fatal(err)
 	}

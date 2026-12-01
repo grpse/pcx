@@ -65,7 +65,7 @@ found by walking up from the working directory.
 | `H` `L` | scroll command lines toward the start / back to the end |
 | `s` | start |
 | `x` `X` `r` | stop (TERM) · kill (KILL) · restart — each asks `[y/N]` first |
-| `l` | sneak peek: a pane on the right with the highlighted process's live output, which follows the cursor. Use your terminal or multiplexer scrollback to browse its output. `l` again closes it |
+| `l` | sneak peek: a pane on the right with the highlighted process's live output, which follows the cursor. Focus the peek pane and use the arrow keys or Page Up/Down to browse; press End to follow live output. `l` again closes it |
 | `o` | open the process's live output — then pick `p`ane, `t`ab or `w`orkspace |
 | `M` | show or hide the executed command tree below peek/output (hidden until you press it) |
 | `D` | show or hide internal process-manager diagnostics in a pane below the TUI |
@@ -156,14 +156,14 @@ closes the pane.
 - **tab** — opens a live tail in one new tab of the calling workspace
 - **workspace** — creates one new workspace containing the live tail
 
-The view uses `tail -f`, initially showing the last 100 lines and following new
-output. Use the terminal or multiplexer scrollback to browse and select text.
-Switching processes replaces the tail in the same pane; closing and reopening
-the peek starts a fresh pane and scrollback.
+The view starts automatically at the end of the output and follows new output.
+Focus the pane to navigate with the arrow keys or Page Up/Down; Home goes to the
+beginning, End resumes following, and left/right scroll long lines. Mouse text
+selection works normally in the terminal. Quiet commands show “No output yet” until they write
+something. The shell prompt and pcx's launcher are hidden.
 
-Closing any output view leaves its process running. Each process start truncates
-its output file, so logs begin fresh on restart; an open tail continues following
-the same file. These
+Closing any output view leaves its process running. Restarting a process keeps
+its output file, so an open tail continues following the replacement. These
 views display output; they do not send keyboard input to the managed command.
 `M` puts the command tree below the output.
 
