@@ -41,8 +41,8 @@ fi
 
 echo "installed $bindir/pcx"
 
-if ! command -v herdr >/dev/null; then
-	echo "warning: herdr not found; install it to open live output views" >&2
+if ! command -v herdr >/dev/null && ! command -v tmux >/dev/null; then
+	echo "warning: install Herdr or tmux to open live output views" >&2
 fi
 
 case ":$PATH:" in

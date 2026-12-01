@@ -16,6 +16,7 @@ import (
 // Subset of the process-compose schema that maps onto Herdr tabs.
 type Proc struct {
 	Command      string   `yaml:"command"`
+	RunningCheck string   `yaml:"running_check"` // shell command printing the PID of an existing process
 	WorkingDir   string   `yaml:"working_dir"`
 	Description  string   `yaml:"description"`
 	Namespace    string   `yaml:"namespace"`
@@ -47,6 +48,7 @@ type Config struct {
 	Dir     string   `yaml:"-"` // directory of the config file
 	Path    string   `yaml:"-"` // absolute path of the config file
 	Derived bool     `yaml:"-"` // Name came from the content hash, not the user
+	WorkDir string   `yaml:"-"` // explicit working-directory override, if any
 }
 
 var configNames = []string{
@@ -79,6 +81,25 @@ func FindConfig(path string) (string, error) {
 }
 
 func Load(path string) (*Config, error) {
+	return LoadWithWorkDir(path, "")
+}
+
+// LoadWithWorkDir overrides every process working directory when workDir is set.
+func LoadWithWorkDir(path, workDir string) (*Config, error) {
+	if workDir != "" {
+		var err error
+		workDir, err = filepath.Abs(workDir)
+		if err != nil {
+			return nil, err
+		}
+		info, err := os.Stat(workDir)
+		if err != nil {
+			return nil, fmt.Errorf("workdir: %w", err)
+		}
+		if !info.IsDir() {
+			return nil, fmt.Errorf("workdir %q is not a directory", workDir)
+		}
+	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -108,11 +129,18 @@ func Load(path string) (*Config, error) {
 		}
 	}
 
-	cfg.Dir, cfg.Path = filepath.Dir(path), path
+	cfg.Dir, cfg.Path, cfg.WorkDir = filepath.Dir(path), path, workDir
 	if cfg.Name == "" {
 		// identity follows the file's contents, so the same config opened from
 		// anywhere lands on the session that is already running it
-		cfg.Name, cfg.Derived = "pcx-"+hash(raw), true
+		identity := raw
+		if workDir != "" {
+			identity = append(append([]byte(nil), raw...), []byte("\x00"+workDir)...)
+		}
+		cfg.Name, cfg.Derived = "pcx-"+hash(identity), true
+	}
+	if workDir != "" && !cfg.Derived {
+		cfg.Name += "-" + hash([]byte(workDir))
 	}
 	cfg.Name = sanitize(cfg.Name)
 
@@ -122,7 +150,12 @@ func Load(path string) (*Config, error) {
 		}
 		p.Name = name
 		p.Command = expand(p.Command, cfg.Vars)
+		// Leave shell variables for the check's runtime environment.
+		p.RunningCheck = expandTemplate(p.RunningCheck, cfg.Vars)
 		p.WorkingDir = expand(p.WorkingDir, cfg.Vars)
+		if workDir != "" {
+			p.WorkingDir = workDir
+		}
 		if p.WorkingDir == "" {
 			p.WorkingDir = "."
 		}
@@ -146,6 +179,10 @@ func expand(s string, vars map[string]string) string {
 		return s
 	}
 	s = os.ExpandEnv(s)
+	return expandTemplate(s, vars)
+}
+
+func expandTemplate(s string, vars map[string]string) string {
 	t, err := template.New("v").Parse(s)
 	if err != nil {
 		return s

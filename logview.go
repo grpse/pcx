@@ -77,6 +77,7 @@ type logView struct {
 	spec, path         string
 	pages              []logPage
 	top, width, height int
+	left               int
 	size               int64
 	follow             bool
 	err                error
@@ -215,21 +216,30 @@ func (m logView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.scroll(0)
 		}
-	case tea.MouseMsg:
-		if msg.Action == tea.MouseActionPress {
-			switch msg.Button {
-			case tea.MouseButtonWheelUp:
-				m.scroll(-1)
-			case tea.MouseButtonWheelDown:
-				m.scroll(1)
-			}
-		}
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "up", "k":
 			m.scroll(-1)
 		case "down", "j":
 			m.scroll(1)
+		case "left", "h":
+			if m.left > 0 {
+				m.left--
+			}
+		case "right", "l":
+			m.left++
+		case "home", "g":
+			if f, e := os.Open(m.path); e == nil {
+				p, err := readLogPage(f, 0, m.size)
+				f.Close()
+				if err != nil {
+					m.err = err
+				} else {
+					m.pages = []logPage{p}
+					m.top, m.left, m.follow = 0, 0, false
+					m.scroll(0)
+				}
+			}
 		case "pgup":
 			m.scroll(-m.height)
 		case "pgdown":
@@ -251,6 +261,7 @@ func (m logView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if changed {
 			m.path = spec.LogPath
 			m.pages = nil
+			m.left = 0
 			m.size = 0
 			m.follow = true
 			m.err = nil
@@ -301,8 +312,19 @@ func (m logView) View() string {
 				if shown > 0 {
 					b.WriteByte('\n')
 				}
+				// Output may contain cursor movement and other terminal controls. Treat
+				// the log as text so those controls cannot overwrite the view.
+				s = strings.Map(func(r rune) rune {
+					if r == '\t' {
+						return ' '
+					}
+					if r < 32 || r == 127 {
+						return -1
+					}
+					return r
+				}, ansi.Strip(s))
 				if m.width > 0 {
-					s = ansi.Truncate(s, m.width, "")
+					s = ansi.Cut(s, m.left, m.left+m.width)
 				}
 				b.WriteString(s)
 				shown++
@@ -314,7 +336,7 @@ func (m logView) View() string {
 }
 func runView(path string) int {
 	defer os.Remove(path)
-	_, err := tea.NewProgram(logView{spec: path, follow: true}, tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()
+	_, err := tea.NewProgram(logView{spec: path, follow: true}, tea.WithAltScreen()).Run()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1

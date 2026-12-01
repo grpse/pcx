@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
 )
 
 func TestLogViewPagingAndFollowing(t *testing.T) {
@@ -78,5 +80,33 @@ func TestPreviousLogPageBoundaries(t *testing.T) {
 	prev, err := previousLogPage(f, p.start)
 	if err != nil || len(prev.lines) != 3 || prev.start != 0 || prev.end != p.start {
 		t.Fatalf("previous page: %#v %v", prev, err)
+	}
+}
+
+func TestLogViewNavigationAndTerminalControls(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "output.log")
+	if err := os.WriteFile(path, []byte("first line\n\x1b[2J\x1b[Hlong output line\nlast line\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := logView{path: path, height: 2, width: 6}
+	info, _ := f.Stat()
+	m.reset(f, info.Size())
+	f.Close()
+	if got := m.View(); got != "long o\nlast l" {
+		t.Fatalf("unsafe or unexpected output: %q", got)
+	}
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRight})
+	m = updated.(logView)
+	if got := m.View(); got != "ong ou\nast li" {
+		t.Fatalf("horizontal scroll: %q", got)
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyHome})
+	m = updated.(logView)
+	if got := m.View(); got != "first \nlong o" {
+		t.Fatalf("home: %q", got)
 	}
 }

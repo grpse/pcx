@@ -27,27 +27,32 @@ const usage = `pcx - Herdr-backed process manager
   pcx attach <name> [--pane|--tab|--workspace]
                            show a process's live output: split the current
                            tab, open a new tab, or create an output workspace
-                           (default). Outside Herdr, all three attach.
+                           (default). Outside a multiplexer, all three attach.
   pcx kill                 kill all managed processes and forget the session
   pcx sessions             list pcx sessions and their config files
 
-Commands run detached without creating Herdr spaces or tabs. Herdr is used only
-when you explicitly open an output view. Opening the same config reconnects to
+Commands run detached without creating multiplexer spaces or tabs. A multiplexer
+is used only when you explicitly open an output view. Opening the same config reconnects to
 its managed processes. A process already running some other way shows as
 "external": pcx will not start a second copy, and down/restart act on it.
 
   -f <file>                config file (default: search up for process-compose-x.yaml)
   -n <id>                  run a second, independent instance of the same config
+  -w <dir>, --workdir <dir> override every process working directory
   -y                       skip the confirmation on destructive commands
 
-Output views use the current Herdr server. Outside Herdr, opening a view starts
-a named "pcx" server. Set PCX_HERDR_SESSION to select a different named server.
+Output views use the current Herdr or tmux session. Outside either, Herdr is the
+default; set PCX_MULTIPLEXER=tmux to use tmux. Set PCX_HERDR_SESSION to select
+a different named Herdr server.
 `
 
 func main() {
 	fs := flag.NewFlagSet("pcx", flag.ExitOnError)
 	file := fs.String("f", "", "config file")
 	id := fs.String("n", "", "instance id (default: a hash of the config's contents)")
+	var workDir string
+	fs.StringVar(&workDir, "w", "", "override process working directories")
+	fs.StringVar(&workDir, "workdir", "", "override process working directories")
 	fs.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 	_ = fs.Parse(os.Args[1:])
 	args := fs.Args()
@@ -63,7 +68,7 @@ func main() {
 
 	path, err := FindConfig(*file)
 	check(err)
-	cfg, err := Load(path)
+	cfg, err := LoadWithWorkDir(path, workDir)
 	check(err)
 	if *id != "" {
 		cfg.Name, cfg.Derived = sanitize(*id), false

@@ -12,12 +12,18 @@ func (s *Session) paneExists(id string) bool {
 	if id == "" {
 		return false
 	}
+	if s.tmuxViews {
+		return tmuxPaneExists(id)
+	}
 	return s.views.call(nil, "pane", "get", id) == nil
 }
 
 func (s *Session) splitCommand(target, direction, command string) (string, error) {
 	if target == "" {
-		return "", fmt.Errorf("this view needs pcx to run inside Herdr")
+		return "", fmt.Errorf("this view needs pcx to run inside a supported multiplexer")
+	}
+	if s.tmuxViews {
+		return tmuxSplit(target, direction, s.cfg.Dir, command)
 	}
 	var created herdrCreated
 	if err := s.views.call(&created, "pane", "split", target, "--direction", direction, "--cwd", s.cfg.Dir, "--no-focus"); err != nil {
@@ -77,6 +83,14 @@ func (s *Session) open(name, mode string) (*exec.Cmd, error) {
 		s.lastOutput, opened = id, true
 		return nil, nil
 	}
+	if s.tmuxViews {
+		cmd, pane, err := tmuxOpen(s.clientPane, mode, name, s.cfg.Dir, command)
+		if err != nil {
+			return nil, err
+		}
+		s.lastOutput, opened = pane, true
+		return cmd, nil
+	}
 	if err := s.views.ensureServer(); err != nil {
 		return nil, err
 	}
@@ -129,7 +143,7 @@ func (s *Session) open(name, mode string) (*exec.Cmd, error) {
 func (s *Session) peeking() bool { return s.paneExists(s.peekPane) }
 func (s *Session) peek(name string) error {
 	if s.clientPane == "" {
-		return fmt.Errorf("peek needs pcx to run inside Herdr")
+		return fmt.Errorf("peek needs pcx to run inside a supported multiplexer")
 	}
 	w, ok := s.ownWindows()[name]
 	if !ok {
@@ -153,7 +167,7 @@ func (s *Session) peek(name string) error {
 func (s *Session) peekClose() {
 	s.hideCommands()
 	if s.paneExists(s.peekPane) {
-		_ = s.views.call(nil, "pane", "close", s.peekPane)
+		s.closePane(s.peekPane)
 	}
 	if s.peekFile != "" {
 		_ = os.Remove(s.peekFile)
@@ -199,7 +213,7 @@ func (s *Session) showCommands(focus string) error {
 }
 func (s *Session) hideCommands() {
 	if s.paneExists(s.cmdPane) {
-		_ = s.views.call(nil, "pane", "close", s.cmdPane)
+		s.closePane(s.cmdPane)
 	}
 	s.cmdPane = ""
 	_ = os.Remove(s.headerFile())
@@ -229,8 +243,16 @@ func (s *Session) toggleDebug() (bool, error) {
 }
 func (s *Session) debugClose() {
 	if s.paneExists(s.debugPane) {
-		_ = s.views.call(nil, "pane", "close", s.debugPane)
+		s.closePane(s.debugPane)
 	}
 	s.debugPane = ""
 	s.debugf("debug pane closed")
+}
+
+func (s *Session) closePane(id string) {
+	if s.tmuxViews {
+		_ = tmuxCall("kill-pane", "-t", id)
+		return
+	}
+	_ = s.views.call(nil, "pane", "close", id)
 }

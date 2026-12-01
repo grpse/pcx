@@ -14,6 +14,7 @@ import (
 type processSession struct {
 	Name       string            `json:"name"`
 	Config     string            `json:"config"`
+	WorkDir    string            `json:"work_dir,omitempty"`
 	Derived    bool              `json:"derived"`
 	Runs       map[string]Window `json:"runs"`
 	Queue      []string          `json:"queue,omitempty"`
@@ -92,7 +93,7 @@ func (s *Session) ensure() (bool, error) {
 	} else if !os.IsNotExist(err) {
 		return false, err
 	}
-	return true, saveSession(processSession{Name: s.cfg.Name, Config: s.cfg.Path, Derived: s.cfg.Derived, Runs: map[string]Window{}})
+	return true, saveSession(processSession{Name: s.cfg.Name, Config: s.cfg.Path, WorkDir: s.cfg.WorkDir, Derived: s.cfg.Derived, Runs: map[string]Window{}})
 }
 func (s *Session) Adopt() error {
 	err, managerErr := sessionCall(s, s.adopt)
@@ -114,10 +115,10 @@ func (s *Session) adopt() error {
 		return err
 	}
 	if mine.Runs == nil {
-		mine = processSession{Name: s.cfg.Name, Config: s.cfg.Path, Derived: true, Runs: map[string]Window{}}
+		mine = processSession{Name: s.cfg.Name, Config: s.cfg.Path, WorkDir: s.cfg.WorkDir, Derived: true, Runs: map[string]Window{}}
 	}
 	for _, other := range records {
-		if other.Name == mine.Name || !other.Derived || other.Config != s.cfg.Path {
+		if other.Name == mine.Name || !other.Derived || other.Config != s.cfg.Path || other.WorkDir != s.cfg.WorkDir {
 			continue
 		}
 		movedQueue := false

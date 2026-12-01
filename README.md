@@ -3,11 +3,11 @@
 A process manager for a catalog of dev commands, driven by a
 [process-compose](https://f1bonacc1.github.io/process-compose/)-style YAML file.
 Commands run in the background and keep running when you close the TUI.
-[Herdr](https://herdr.dev) opens a live tail only when you request a pane, tab,
-or workspace. Starting processes creates no Herdr spaces or tabs.
+[Herdr](https://herdr.dev) or tmux opens a live tail only when you request a pane, tab,
+or workspace. Starting processes creates no multiplexer spaces or tabs.
 
 ```sh
-bash ./install.sh     # builds pcx into ~/.local/bin; needs Herdr 0.9.3 or later
+bash ./install.sh     # builds pcx into ~/.local/bin; Go required; Herdr 0.9.3+ or tmux optional for output views
 ```
 
 Using `bash` works even when a downloaded copy of `install.sh` is not marked
@@ -45,6 +45,7 @@ pcx attach <name> [--pane|--tab|--workspace]
 pcx kill                 # kill managed processes and forget the session
 pcx sessions             # pcx sessions and their config files
 pcx -f other.yaml ...    # default: search up for process-compose-x.yaml
+pcx -w ../worktree ...   # run all processes in a different working directory
 pcx -n scratch ...       # a second, independent instance of the same config
 pcx down -y ...          # -y skips the confirmation
 ```
@@ -64,7 +65,7 @@ found by walking up from the working directory.
 | `H` `L` | scroll command lines toward the start / back to the end |
 | `s` | start |
 | `x` `X` `r` | stop (TERM) · kill (KILL) · restart — each asks `[y/N]` first |
-| `l` | sneak peek: a pane on the right with the highlighted process's live output, which follows the cursor. Scroll the peek pane to browse older lines; scroll back to the bottom to follow live output. `l` again closes it |
+| `l` | sneak peek: a pane on the right with the highlighted process's live output, which follows the cursor. Focus the peek pane and use the arrow keys or Page Up/Down to browse; press End to follow live output. `l` again closes it |
 | `o` | open the process's live output — then pick `p`ane, `t`ab or `w`orkspace |
 | `M` | show or hide the executed command tree below peek/output (hidden until you press it) |
 | `D` | show or hide internal process-manager diagnostics in a pane below the TUI |
@@ -110,6 +111,23 @@ The match requires exact program arguments or an exact shell `-c` command.
 A command that execs something
 else (`npx`, wrapper scripts) runs under different args and will not be found.
 
+For a command whose arguments change, configure `running_check` to print the
+PID of the process when it is running. The check runs in the process's working
+directory with its configured environment. It must exit successfully and print
+exactly one live PID; otherwise pcx falls back to command matching. For example,
+where `lsof` is available:
+
+```yaml
+processes:
+  web:
+    command: npm run dev
+    running_check: lsof -tiTCP:3000 -sTCP:LISTEN
+```
+
+The check identifies any matching process, including one started outside pcx.
+`down` and `restart` can signal that PID and its descendants, so choose a
+check that uniquely identifies the service. External output is not captured.
+
 Global child commands are also recognized when their exact command matches and
 `~/.pcx/pids/<pid>.lock` exists. Store the actual PID as plain text in the
 lock file. These processes appear as `running`, even when launched by another
@@ -121,7 +139,7 @@ ignored.
 
 `l` is the quick look: one split on the right that re-points itself at whatever
 the cursor is on, so moving down the list scrubs through the output of each
-process. It needs pcx running inside Herdr, closes with `l` again, and closes when
+process. It needs pcx running inside Herdr or tmux, closes with `l` again, and closes when
 the TUI quits.
 `M` toggles a second pane below that output listing the commands that starter
 actually launched (the live argv tree). It starts hidden; if peek is closed,
@@ -134,12 +152,14 @@ closes the pane.
 
 `o` in the TUI (or `pcx attach`) shows a process's live output three ways:
 
-- **pane** — splits the calling Herdr tab beside the TUI with a live tail
+- **pane** — splits the calling terminal tab beside the TUI with a live tail
 - **tab** — opens a live tail in one new tab of the calling workspace
 - **workspace** — creates one new workspace containing the live tail
 
-The view starts automatically, shows the last 100 lines of command output,
-and follows new output. Quiet commands show “No output yet” until they write
+The view starts automatically at the end of the output and follows new output.
+Focus the pane to navigate with the arrow keys or Page Up/Down; Home goes to the
+beginning, End resumes following, and left/right scroll long lines. Mouse text
+selection works normally in the terminal. Quiet commands show “No output yet” until they write
 something. The shell prompt and pcx's launcher are hidden.
 
 Closing any output view leaves its process running. Restarting a process keeps
@@ -147,10 +167,11 @@ its output file, so an open tail continues following the replacement. These
 views display output; they do not send keyboard input to the managed command.
 `M` puts the command tree below the output.
 
-Inside Herdr, views use the current server and the calling pane's IDs. Outside
-Herdr, opening output starts a named `pcx` server, creates one output workspace,
-and attaches to it. Set `PCX_HERDR_SESSION=<name>` to choose the output server.
-Process management and captured logs work without Herdr running or installed.
+Inside Herdr or tmux, views use the current multiplexer and calling pane. Outside
+either, Herdr is the default; set `PCX_MULTIPLEXER=tmux` to create and attach
+a tmux session instead. Set `PCX_MULTIPLEXER=herdr` to select Herdr explicitly,
+and `PCX_HERDR_SESSION=<name>` to choose its output server. Process management
+and captured logs work without either multiplexer running or installed.
 
 ## Config
 
@@ -178,7 +199,14 @@ processes:
 `working_dir` resolves `${ENV}` first and then the Go template against `vars`,
 which is what makes `{{or "${WORKING_DIR}" .WORKING_DIR}}` pick the environment
 override when set and the `vars` default otherwise. Relative paths resolve
-against the config file's directory.
+against the config file's directory. Pass `-w <dir>` (or `--workdir <dir>`)
+to replace every process working directory with that directory; relative values
+of the option resolve from the current directory. Each workdir gets its own
+session, so the same config can manage multiple worktrees. An explicit `-n`
+selects the exact session name and should be unique for each worktree. With `-w`, external
+process detection only accepts processes whose current directory is within that
+worktree. On Linux this uses `/proc`; on macOS it uses `lsof`. Processes whose
+working directories cannot be inspected are not detected as external.
 
 See `examples/` for a full catalog and a demo you can run.
 
