@@ -2,9 +2,7 @@ package main
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"testing"
 )
 
@@ -50,56 +48,13 @@ func TestWorkDirOverrideAndSessionIsolation(t *testing.T) {
 	}
 }
 
-func TestWorkDirExternalDetection(t *testing.T) {
-	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
-		t.Skip("process cwd inspection unsupported")
-	}
-	if runtime.GOOS == "darwin" {
-		if _, err := exec.LookPath("lsof"); err != nil {
-			t.Skip("lsof not available")
-		}
-	}
-	firstDir, secondDir := t.TempDir(), t.TempDir()
-	start := func(dir string) *exec.Cmd {
-		cmd := exec.Command("sleep", "60")
-		cmd.Dir = dir
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-		return cmd
-	}
-	nested := filepath.Join(secondDir, "package")
-	if err := os.Mkdir(nested, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	first, second := start(firstDir), start(nested)
-	table := Table{Procs: map[int]PS{
-		first.Process.Pid:  {PID: first.Process.Pid, Args: "sleep 60"},
-		second.Process.Pid: {PID: second.Process.Pid, Args: "sleep 60"},
-	}}
-	cfg := &Config{WorkDir: secondDir, Processes: map[string]*Proc{"worker": {Command: "sleep 60"}}}
+func TestWorkDirExternalDetectionUsesCommandLine(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	cfg := &Config{WorkDir: t.TempDir(), Processes: map[string]*Proc{"worker": {Command: "worker --serve"}}}
+	table := Table{Procs: map[int]PS{42: {PID: 42, Args: "worker --serve"}, 43: {PID: 43, Args: "other"}}}
 	wins := map[string]Window{}
 	(&Session{cfg: cfg}).external(table, wins)
-	if wins["worker"].PID != second.Process.Pid {
-		t.Fatalf("matched PID %d, want %d", wins["worker"].PID, second.Process.Pid)
-	}
-	sibling := secondDir + "-sibling"
-	if err := os.Mkdir(sibling, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Remove(sibling) })
-	third := start(sibling)
-	table.Procs = map[int]PS{third.Process.Pid: {PID: third.Process.Pid, Args: "sleep 60"}}
-	wins = map[string]Window{}
-	(&Session{cfg: cfg}).external(table, wins)
-	if _, ok := wins["worker"]; ok {
-		t.Fatal("matched a sibling sharing the worktree prefix")
-	}
-	cfg.WorkDir = t.TempDir()
-	wins = map[string]Window{}
-	(&Session{cfg: cfg}).external(table, wins)
-	if _, ok := wins["worker"]; ok {
-		t.Fatalf("matched another worktree: %+v", wins["worker"])
+	if w := wins["worker"]; w.PID != 42 || !w.External {
+		t.Fatalf("matched window = %+v, want external PID 42", w)
 	}
 }

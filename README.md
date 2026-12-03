@@ -116,23 +116,7 @@ pcx.
 The match requires exact program arguments or an exact shell `-c` command.
 A command that execs something
 else (`npx`, wrapper scripts) runs under different args and will not be found.
-
-For a command whose arguments change, configure `running_check` to print the
-PID of the process when it is running. The check runs in the process's working
-directory with its configured environment. It must exit successfully and print
-exactly one live PID; otherwise pcx falls back to command matching. For example,
-where `lsof` is available:
-
-```yaml
-processes:
-  web:
-    command: npm run dev
-    running_check: lsof -tiTCP:3000 -sTCP:LISTEN
-```
-
-The check identifies any matching process, including one started outside pcx.
-`down` and `restart` can signal that PID and its descendants, so choose a
-check that uniquely identifies the service. External output is not captured.
+The `running_check` configuration option is no longer used.
 
 Global child commands are also recognized when their exact command matches and
 `~/.pcx/pids/<pid>.lock` exists. Store the actual PID as plain text in the
@@ -221,10 +205,9 @@ against the config file's directory. Pass `-w <dir>` (or `--workdir <dir>`)
 to replace every process working directory with that directory; relative values
 of the option resolve from the current directory. Each workdir gets its own
 session, so the same config can manage multiple worktrees. An explicit `-n`
-selects the exact session name and should be unique for each worktree. With `-w`, external
-process detection only accepts processes whose current directory is within that
-worktree. On Linux this uses `/proc`; on macOS it uses `lsof`. Processes whose
-working directories cannot be inspected are not detected as external.
+selects the exact session name and should be unique for each worktree. External
+process detection matches command lines across working directories; identical
+commands in separate worktrees can therefore refer to the same process.
 
 See `examples/` for a full catalog and a demo you can run.
 

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -241,20 +240,6 @@ func (s *Session) external(t Table, wins map[string]Window) {
 			ours[pid] = true
 		}
 	}
-	// An explicit worktree must never adopt a matching command in another one.
-	// Cache lookups because one PID can match more than one configured process.
-	workdirMatches := map[int]bool{}
-	checkedWorkdir := map[int]bool{}
-	inWorkdir := func(pid int) bool {
-		if s.cfg.WorkDir == "" {
-			return true
-		}
-		if !checkedWorkdir[pid] {
-			checkedWorkdir[pid] = true
-			workdirMatches[pid] = processInDir(pid, s.cfg.WorkDir)
-		}
-		return workdirMatches[pid]
-	}
 	for _, name := range s.cfg.names() {
 		cmd := strings.TrimSpace(s.cfg.Processes[name].Command)
 		if cmd == "" {
@@ -262,7 +247,7 @@ func (s *Session) external(t Table, wins map[string]Window) {
 		}
 		locked := 0
 		for pid := range locks {
-			if commandMatches(t.Procs[pid].Args, cmd) && inWorkdir(pid) && (locked == 0 || pid < locked) {
+			if commandMatches(t.Procs[pid].Args, cmd) && (locked == 0 || pid < locked) {
 				locked = pid
 			}
 		}
@@ -273,13 +258,9 @@ func (s *Session) external(t Table, wins map[string]Window) {
 		if w, ok := wins[name]; ok && !w.Dead {
 			continue
 		}
-		if pid := checkedPID(s.cfg.Processes[name], t); pid > 1 && !ours[pid] && inWorkdir(pid) {
-			wins[name] = Window{Name: name, PID: pid, External: true, LockPath: locks[pid]}
-			continue
-		}
 		match := map[int]bool{}
 		for pid, p := range t.Procs {
-			if !ours[pid] && commandMatches(p.Args, cmd) && inWorkdir(pid) {
+			if !ours[pid] && commandMatches(p.Args, cmd) {
 				match[pid] = true
 			}
 		}
@@ -297,67 +278,6 @@ func (s *Session) external(t Table, wins map[string]Window) {
 			wins[name] = Window{Name: name, PID: best, External: true}
 		}
 	}
-}
-
-// processInDir compares actual process directories; failure to inspect a PID is
-// treated as a non-match so an unrelated worktree is never stopped by mistake.
-func processInDir(pid int, dir string) bool {
-	var cwd string
-	if runtime.GOOS == "linux" {
-		cwd, _ = os.Readlink(fmt.Sprintf("/proc/%d/cwd", pid))
-	} else if runtime.GOOS == "darwin" {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		out, err := exec.CommandContext(ctx, "lsof", "-a", "-p", strconv.Itoa(pid), "-d", "cwd", "-Fn").Output()
-		if err == nil {
-			for _, line := range strings.Split(string(out), "\n") {
-				if strings.HasPrefix(line, "n") {
-					cwd = strings.TrimPrefix(line, "n")
-					break
-				}
-			}
-		}
-	}
-	if cwd == "" {
-		return false
-	}
-	want, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		return false
-	}
-	actual, err := filepath.EvalSymlinks(cwd)
-	if err != nil {
-		return false
-	}
-	rel, err := filepath.Rel(want, actual)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
-
-// checkedPID accepts only a single live PID, never arbitrary command output.
-// Checks run with the process's directory and environment and are bounded so a
-// broken probe cannot indefinitely block the session manager.
-func checkedPID(p *Proc, t Table) int {
-	if strings.TrimSpace(p.RunningCheck) == "" {
-		return 0
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", p.RunningCheck)
-	cmd.Dir = p.WorkingDir
-	cmd.Env = mergedEnvironment(os.Environ(), p.Environment)
-	cmd.WaitDelay = time.Second
-	out, err := cmd.Output()
-	if err != nil {
-		return 0
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
-	if err != nil || pid <= 1 {
-		return 0
-	}
-	if _, ok := t.Procs[pid]; !ok {
-		return 0
-	}
-	return pid
 }
 
 // commandMatches accepts the exact program arguments or an exact shell -c

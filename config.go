@@ -16,7 +16,6 @@ import (
 // Subset of the process-compose schema that maps onto Herdr tabs.
 type Proc struct {
 	Command      string   `yaml:"command"`
-	RunningCheck string   `yaml:"running_check"` // shell command printing the PID of an existing process
 	WorkingDir   string   `yaml:"working_dir"`
 	Description  string   `yaml:"description"`
 	Namespace    string   `yaml:"namespace"`
@@ -150,8 +149,6 @@ func LoadWithWorkDir(path, workDir string) (*Config, error) {
 		}
 		p.Name = name
 		p.Command = expand(p.Command, cfg.Vars)
-		// Leave shell variables for the check's runtime environment.
-		p.RunningCheck = expandTemplate(p.RunningCheck, cfg.Vars)
 		p.WorkingDir = expand(p.WorkingDir, cfg.Vars)
 		if workDir != "" {
 			p.WorkingDir = workDir
