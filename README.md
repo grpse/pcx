@@ -114,13 +114,17 @@ Its output has not been captured, so `logs` and `attach` need it started through
 pcx.
 
 The match requires exact program arguments or an exact shell `-c` command.
-A command that execs something
-else (`npx`, wrapper scripts) runs under different args and will not be found.
+A command that execs something else (`npx`, wrapper scripts) runs under different
+args and requires a command-hash lock to be found.
 The `running_check` configuration option is no longer used.
 
-Global child commands are also recognized when their exact command matches and
-`~/.pcx/pids/<pid>.lock` exists. Store the actual PID as plain text in the
-lock file. These processes appear as `running`, even when launched by another
+A command can also be identified by `~/.pcx/pids/<id>.lock`, where `<id>` is
+the first eight hexadecimal digits of the SHA-256 hash of the configured
+command after trimming whitespace from its ends. The lock can identify a process
+whose runtime arguments differ from the configured command. Its contents must
+be a live PID. Legacy numeric `~/.pcx/pids/<pid>.lock` files are also recognized
+when their process's exact command matches. Store the actual PID as plain text
+in the lock file. These processes appear as `running`, even when launched by another
 command. Sending any signal through pcx uses `kill -9` on the stored PID and
 removes its lock file. Invalid locks and PIDs absent from the process table are
 ignored.

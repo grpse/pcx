@@ -245,6 +245,10 @@ func (s *Session) external(t Table, wins map[string]Window) {
 		if cmd == "" {
 			continue
 		}
+		if pid, path := commandLock(cmd, t); pid > 1 {
+			wins[name] = Window{Name: name, PID: pid, External: true, LockPath: path}
+			continue
+		}
 		locked := 0
 		for pid := range locks {
 			if commandMatches(t.Procs[pid].Args, cmd) && (locked == 0 || pid < locked) {
@@ -296,6 +300,36 @@ func commandMatches(args, command string) bool {
 	return false
 }
 
+// commandLock identifies a process by the hash of the configured command.
+// The lock contains the actual PID, which must still be present in the process table.
+func commandLock(command string, t Table) (int, string) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return 0, ""
+	}
+	path := filepath.Join(home, ".pcx", "pids", hash([]byte(strings.TrimSpace(command)))+".lock")
+	pid := lockPID(path, t)
+	if pid == 0 {
+		return 0, ""
+	}
+	return pid, path
+}
+
+func lockPID(path string, t Table) int {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil || pid <= 1 {
+		return 0
+	}
+	if _, alive := t.Procs[pid]; !alive {
+		return 0
+	}
+	return pid
+}
+
 func pidLocks(t Table) map[int]string {
 	locks := map[int]string{}
 	home, err := os.UserHomeDir()
@@ -312,15 +346,7 @@ func pidLocks(t Table) map[int]string {
 			continue
 		}
 		path := filepath.Join(dir, entry.Name())
-		data, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
-		pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-		if err != nil || pid <= 1 {
-			continue
-		}
-		if _, alive := t.Procs[pid]; alive {
+		if pid := lockPID(path, t); pid != 0 {
 			locks[pid] = path
 		}
 	}

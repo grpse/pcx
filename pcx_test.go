@@ -679,3 +679,42 @@ func TestLockedStopForcesKillAndRemovesLock(t *testing.T) {
 		t.Fatalf("lock remains: %v", err)
 	}
 }
+
+func TestCommandHashLock(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	dir := filepath.Join(os.Getenv("HOME"), ".pcx", "pids")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "process-compose.yml")
+	config := "processes:\n  worker:\n    command: '  wrapper --serve  '\n    description: ignored\n"
+	if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(dir, "461fc23b.lock")
+	table := Table{Procs: map[int]PS{42: {PID: 42, Args: "actual-server --different"}}}
+	for _, tc := range []struct {
+		contents string
+		want     bool
+	}{
+		{"42\n", true},
+		{"", false},
+		{"1", false},
+		{"43", false},
+		{"42 43", false},
+	} {
+		if err := os.WriteFile(lock, []byte(tc.contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		wins := map[string]Window{}
+		(&Session{cfg: cfg}).external(table, wins)
+		w, ok := wins["worker"]
+		if ok != tc.want || (ok && (w.PID != 42 || w.LockPath != lock || w.Status() != "running")) {
+			t.Errorf("lock contents %q: got %+v, present=%v", tc.contents, w, ok)
+		}
+	}
+}
