@@ -28,12 +28,14 @@ type row struct {
 	text string
 	leaf bool
 	open bool
+	base string
 }
 
 type refreshMsg struct {
-	wins  map[string]Window
-	table Table
-	peek  bool // the peek pane can be closed from Herdr, not just with 'l'
+	wins         map[string]Window
+	table        Table
+	peek         bool // the peek pane can be closed from Herdr, not just with 'l'
+	alternatives map[string][]Alternative
 }
 
 type tickMsg time.Time
@@ -56,23 +58,31 @@ type ask struct {
 	choices map[string]func(*model) tea.Cmd
 }
 
+type commandEdit struct {
+	name   string
+	text   []rune
+	cursor int
+}
+
 type model struct {
-	cfg      *Config
-	sess     *Session
-	wins     map[string]Window
-	table    Table
-	expanded map[string]bool
-	rows     []row
-	cursor   int
-	height   int
-	width    int
-	status   string
-	asking   *ask
-	peek     bool
-	cmdOff   int  // characters shifted from the tail of command lines (0 = show the end)
-	showCmds bool // M: command-list pane below peek/output
-	running  bool
-	queued   []queuedAction
+	cfg          *Config
+	sess         *Session
+	wins         map[string]Window
+	table        Table
+	expanded     map[string]bool
+	rows         []row
+	cursor       int
+	height       int
+	width        int
+	status       string
+	asking       *ask
+	editing      *commandEdit
+	alternatives map[string][]Alternative
+	peek         bool
+	cmdOff       int  // characters shifted from the tail of command lines (0 = show the end)
+	showCmds     bool // M: command-list pane below peek/output
+	running      bool
+	queued       []queuedAction
 }
 
 func newModel(cfg *Config, s *Session) model {
@@ -88,7 +98,7 @@ func newModel(cfg *Config, s *Session) model {
 func refresh(s *Session) tea.Cmd {
 	return func() tea.Msg {
 		snapshot := s.Snapshot()
-		return refreshMsg{wins: snapshot.Windows, table: snapshot.Table, peek: snapshot.Peeking}
+		return refreshMsg{wins: snapshot.Windows, table: snapshot.Table, peek: snapshot.Peeking, alternatives: snapshot.Alternatives}
 	}
 }
 
@@ -105,7 +115,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tickMsg:
 		return m, tea.Batch(refresh(m.sess), tick())
 	case refreshMsg:
-		m.wins, m.table, m.peek = msg.wins, msg.table, msg.peek
+		m.wins, m.table, m.peek, m.alternatives = msg.wins, msg.table, msg.peek, msg.alternatives
 		if !m.peek {
 			m.showCmds = false
 		}
@@ -116,7 +126,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case actionDoneMsg:
 		m.running = false
 		m.status = msg.status
-		m.wins, m.table, m.peek = msg.refresh.wins, msg.refresh.table, msg.refresh.peek
+		m.wins, m.table, m.peek, m.alternatives = msg.refresh.wins, msg.refresh.table, msg.refresh.peek, msg.refresh.alternatives
 		if !m.peek {
 			m.showCmds = false
 		}
@@ -132,6 +142,53 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m model) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	cur := m.row()
+	if edit := m.editing; edit != nil {
+		switch msg.String() {
+		case "esc":
+			m.editing = nil
+			m.status = "cancelled"
+		case "enter":
+			name, command := edit.name, string(edit.text)
+			m.editing = nil
+			return m.enqueue(queuedAction{run: func() string {
+				a, err := m.sess.StartAlternative(name, command)
+				if err != nil {
+					return err.Error()
+				}
+				return fmt.Sprintf("%s: started instance %s (pid %d)", name, a.ID, a.Window.PID)
+			}})
+		case "left":
+			if edit.cursor > 0 {
+				edit.cursor--
+			}
+		case "right":
+			if edit.cursor < len(edit.text) {
+				edit.cursor++
+			}
+		case "home", "ctrl+a":
+			edit.cursor = 0
+		case "end", "ctrl+e":
+			edit.cursor = len(edit.text)
+		case "backspace", "ctrl+h":
+			if edit.cursor > 0 {
+				edit.text = append(edit.text[:edit.cursor-1], edit.text[edit.cursor:]...)
+				edit.cursor--
+			}
+		case " ":
+			edit.text = append(edit.text[:edit.cursor], append([]rune{' '}, edit.text[edit.cursor:]...)...)
+			edit.cursor++
+		case "delete":
+			if edit.cursor < len(edit.text) {
+				edit.text = append(edit.text[:edit.cursor], edit.text[edit.cursor+1:]...)
+			}
+		default:
+			if msg.Type == tea.KeyRunes {
+				edit.text = append(edit.text[:edit.cursor], append(msg.Runes, edit.text[edit.cursor:]...)...)
+				edit.cursor += len(msg.Runes)
+			}
+		}
+		return m, nil
+	}
 	if a := m.asking; a != nil {
 		run, ok := a.choices[msg.String()]
 		m.asking = nil
@@ -154,13 +211,13 @@ func (m model) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Sequence(cleanup, tea.Quit)
 	case "down", "j":
-		m.cursor = min(m.cursor+1, len(m.rows)-1)
+		m.cursor = clamp(m.cursor+1, 0, len(m.rows)-1)
 	case "up", "k":
 		m.cursor = max(m.cursor-1, 0)
 	case "g":
 		m.cursor = 0
 	case "G":
-		m.cursor = len(m.rows) - 1
+		m.cursor = max(len(m.rows)-1, 0)
 	case "enter", " ", "tab":
 		if !cur.leaf {
 			m.expanded[cur.key] = !m.expanded[cur.key]
@@ -204,18 +261,55 @@ func (m model) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.showCmds = true
 		m.status = "commands"
+	case "a":
+		name := cur.proc
+		if strings.HasPrefix(name, "@") && cur.base == "" {
+			for base, alts := range m.alternatives {
+				for _, alt := range alts {
+					if "@"+alt.ID == name {
+						name = base
+					}
+				}
+			}
+		}
+		if cur.base != "" {
+			name = cur.base
+		}
+		p := m.cfg.Processes[name]
+		if p == nil {
+			m.status = "a: put the cursor on a process"
+			break
+		}
+		command := p.Command
+		if p.rawCommand != "" {
+			command = p.rawCommand
+		}
+		text := []rune(command)
+		m.editing = &commandEdit{name: name, text: text, cursor: len(text)}
 	case "s":
-		return m.enqueue(m.action(m.targets(cur), func(n string) string { return m.sess.Start(n) }, cur.proc))
+		return m.enqueue(m.action(m.targets(cur), func(n string) string {
+			if id, ok := strings.CutPrefix(n, "@"); ok {
+				if w, exists := m.wins[n]; exists && !w.Dead {
+					return "instance " + id + ": already running"
+				}
+				a, e := m.sess.AlternativeAction(id, "restart")
+				if e != nil {
+					return e.Error()
+				}
+				return fmt.Sprintf("instance %s: started pid %d", id, a.Window.PID)
+			}
+			return m.sess.Start(n)
+		}, cur.proc))
 	case "x":
-		return m.confirm(m.targets(cur), "stop", func(n string) string { return m.sess.Stop(n, syscall.SIGTERM) })
+		return m.confirm(m.targets(cur), "stop", func(n string) string { return m.control(n, "stop", syscall.SIGTERM) })
 	case "X":
-		return m.confirm(m.targets(cur), "SIGKILL", func(n string) string { return m.sess.Stop(n, syscall.SIGKILL) })
+		return m.confirm(m.targets(cur), "SIGKILL", func(n string) string { return m.control(n, "kill", syscall.SIGKILL) })
 	case "r":
-		return m.confirm(m.targets(cur), "restart", func(n string) string { return m.sess.Restart(n) })
+		return m.confirm(m.targets(cur), "restart", func(n string) string { return m.control(n, "restart", 0) })
 	case "u":
 		return m.enqueue(m.action(m.cfg.names(), func(n string) string { return m.sess.Start(n) }, ""))
 	case "d":
-		return m.confirm(m.cfg.names(), "stop", func(n string) string { return m.sess.Stop(n, syscall.SIGTERM) })
+		return m.confirm(m.cfg.names(), "stop", func(n string) string { return m.control(n, "stop", syscall.SIGTERM) })
 	case "D":
 		return m.enqueue(queuedAction{run: func() string {
 			open, err := m.sess.ToggleDebug()
@@ -269,7 +363,7 @@ func (m model) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) row() row {
-	if m.cursor < len(m.rows) {
+	if m.cursor >= 0 && m.cursor < len(m.rows) {
 		return m.rows[m.cursor]
 	}
 	return row{}
@@ -345,9 +439,10 @@ func (m model) startNext() (tea.Model, tea.Cmd) {
 		return actionDoneMsg{
 			status: status,
 			refresh: refreshMsg{
-				wins:  snapshot.Windows,
-				table: snapshot.Table,
-				peek:  snapshot.Peeking,
+				wins:         snapshot.Windows,
+				table:        snapshot.Table,
+				peek:         snapshot.Peeking,
+				alternatives: snapshot.Alternatives,
 			},
 		}
 	}
@@ -366,6 +461,20 @@ func (m model) open(name, mode string) func() tea.Cmd {
 			return tea.ExecProcess(cmd, func(error) tea.Msg { return statusMsg("") })
 		}
 	}
+}
+
+func (m model) control(name, action string, sig syscall.Signal) string {
+	if id, ok := strings.CutPrefix(name, "@"); ok {
+		a, err := m.sess.AlternativeAction(id, action)
+		if err != nil {
+			return err.Error()
+		}
+		return fmt.Sprintf("instance %s: %s pid %d", id, action, a.Window.PID)
+	}
+	if action == "restart" {
+		return m.sess.Restart(name)
+	}
+	return m.sess.Stop(name, sig)
 }
 
 // confirm stages a destructive action behind a y/N prompt.
@@ -420,13 +529,25 @@ func (m *model) build() {
 		for _, p := range byNS[ns] {
 			key := "proc:" + p.Name
 			w, live := m.wins[p.Name]
-			hasTree := live && !w.Dead
+			hasTree := (live && !w.Dead) || len(m.alternatives[p.Name]) > 0
 			m.rows = append(m.rows, row{
 				key: key, proc: p.Name, leaf: !hasTree,
-				text: "  " + arrowIf(hasTree, m.expanded[key]) + " " + m.procLine(p),
+				text: "  " + arrowIf(hasTree, m.expanded[key]) + " " + m.procLine(p) + m.instanceCount(p.Name),
 			})
 			if hasTree && m.expanded[key] {
-				m.addNode(w.PID, 2, p.Name)
+				if live && !w.Dead {
+					m.addNode(w.PID, 2, p.Name)
+				}
+				for _, alt := range m.alternatives[p.Name] {
+					key := "instance:" + alt.ID
+					proc := "@" + alt.ID
+					live := !alt.Window.Dead
+					text := fmt.Sprintf("%s %s  %s  pid %d  %s  %s", arrowIf(live, m.expanded[key]), alt.ID[:8], alt.Window.Status(), alt.Window.PID, alt.WorkDir, alt.Command)
+					m.rows = append(m.rows, row{key: key, proc: proc, base: p.Name, leaf: !live, text: "    " + text})
+					if live && m.expanded[key] {
+						m.addNode(alt.Window.PID, 3, proc)
+					}
+				}
 			}
 		}
 	}
@@ -456,6 +577,19 @@ func (m *model) addNode(pid, depth int, proc string) {
 			m.addNode(kid, depth+1, proc)
 		}
 	}
+}
+
+func (m *model) instanceCount(name string) string {
+	count := 0
+	for _, alt := range m.alternatives[name] {
+		if !alt.Window.Dead {
+			count++
+		}
+	}
+	if count == 0 {
+		return ""
+	}
+	return dim.Render(fmt.Sprintf("  %d alternative(s) running", count))
 }
 
 func (m *model) procLine(p *Proc) string {
@@ -512,8 +646,11 @@ func (m model) View() string {
 	for i := len(m.rows) - off; i < body; i++ {
 		b.WriteString("\n")
 	}
-	b.WriteString(helpS.Render(" s start · x stop · X kill · r restart · l peek · o output · M commands · D debug · H/L scroll cmd · u/d all · space expand · q quit") + "\n")
+	b.WriteString(helpS.Render(" a alternative · s start · x stop · X kill · r restart · l peek · o output · M commands · D debug · H/L scroll cmd · u/d all · space expand · q quit") + "\n")
 	switch {
+	case m.editing != nil:
+		e := m.editing
+		b.WriteString(" " + bold.Render("run "+e.name+": ") + string(e.text[:e.cursor]) + "▏" + string(e.text[e.cursor:]) + dim.Render("  enter run · esc cancel"))
 	case m.asking != nil:
 		style := bold
 		if m.asking.danger {

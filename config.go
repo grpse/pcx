@@ -25,8 +25,9 @@ type Proc struct {
 		Restart string `yaml:"restart"` // always | on_failure | no (default)
 	} `yaml:"availability"`
 
-	Name       string `yaml:"-"`
-	rawCommand string
+	Name        string `yaml:"-"`
+	rawCommand  string
+	alternative bool
 }
 
 type Scheduling struct {

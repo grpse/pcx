@@ -284,3 +284,76 @@ cannot be measured or the platform is unsupported, the queue waits. The
 scheduler reads the config again while it waits, so thresholds can be adjusted
 without restarting running processes. Scheduler errors are recorded in the
 session's `.scheduler.log` file under the pcx process state directory.
+
+## Alternative instances
+
+Press `a` on a process in the TUI to edit its configured command. Enter starts
+an additional instance; Escape cancels. Expand the process to see its instances
+from every pcx session with the same trimmed config `command` value. Each row
+shows its ID, status, PID, working directory and actual command. Select an
+instance to stop (`x`), kill (`X`), restart (`r`), peek (`l`), or open its
+output (`o`). Each run belongs to the session that launched it, even when it is
+controlled from another worktree. The original process and other instances are
+not replaced.
+
+The CLI provides the same instance operations. Put global flags before the
+command; quote an edited command as one shell argument when it contains shell
+syntax:
+
+```sh
+pcx -f /worktree/process-compose.yaml -w /worktree run web -- 'npm run dev -- --port 3001'
+pcx -f /other/process-compose.yaml instances web
+pcx -f /other/process-compose.yaml instance logs INSTANCE_ID -n 100
+pcx -f /other/process-compose.yaml instance logs INSTANCE_ID -f
+pcx -f /other/process-compose.yaml instance attach INSTANCE_ID --workspace
+pcx -f /other/process-compose.yaml instance restart INSTANCE_ID -y
+pcx -f /other/process-compose.yaml instance stop INSTANCE_ID -y
+pcx -f /other/process-compose.yaml instance kill INSTANCE_ID -y
+pcx -f /other/process-compose.yaml logs web -f
+```
+
+Instances use the launching process's working directory, environment and
+restart configuration, and capture output independently. The instance ID is
+stable across restarts. `pcx kill` removes all runs owned by that session.
+
+## MCP server
+
+The first pcx process-manager launch starts a shared MCP server on loopback. It
+stays available while a pcx client, managed process, or scheduled run remains,
+and exits after the last one ends. Run `pcx mcp` to print its current HTTP
+endpoint; the endpoint is also recorded in `mcp-endpoint.json` under the pcx
+state directory. Configure an MCP client to use that URL with Streamable HTTP.
+Requests with non-local Origin or Host headers are rejected.
+
+The server advertises the complete README as `pcx://docs` and offers tools for
+sessions, status, start, stop, restart, instance creation and control, output
+views, and logs. `pcx_sessions` describes each session's config path, absolute
+working directory, Git branch and worktree when available, configured environment
+variable names, running count, and connected pcx client PIDs. Environment
+values are not included in that listing. Each config-scoped tool takes an
+absolute `config` path, optional `workdir`, and optional explicit `session`
+name for sessions created with `-n`.
+
+Use `pcx_follow_logs` with a process name or instance ID to receive output in
+MCP `notifications/message` events on the HTTP response stream until the run
+ends or the request is cancelled. `pcx_logs` returns a bounded tail. MCP stop,
+restart, kill, and launch actions run when the corresponding tool is called.
+
+| MCP tool | Arguments in addition to `config`, `workdir`, `session` | Operation |
+| --- | --- | --- |
+| `pcx_sessions` | none | List sessions and their local metadata. |
+| `pcx_status` | none | Inspect configured processes and grouped instances. |
+| `pcx_start` | `name` | Start a configured process. |
+| `pcx_stop` | `name`, optional `signal` (`term` or `kill`) | Stop a configured process. |
+| `pcx_restart` | `name` | Restart a configured process. |
+| `pcx_kill_session` | none | Kill the session's managed runs and remove it. |
+| `pcx_instances` | `name` | List alternative instances matching a config command. |
+| `pcx_start_instance` | `name`, `command` | Start an edited command as a new instance. |
+| `pcx_instance_action` | `id`, `action` (`stop`, `kill`, or `restart`) | Control one instance. |
+| `pcx_logs` | `name` or `id`, optional `lines` | Read a captured output tail. |
+| `pcx_follow_logs` | `name` or `id`, optional `lines` | Stream the tail and subsequent output. |
+| `pcx_open_output` | `name` or `id`, optional `mode` (`pane`, `tab`, or `workspace`) | Open a multiplexer output view. |
+
+`pcx_sessions` is global and does not take a config path. All other tools
+require `config`. For long-running log streams, send the MCP cancellation
+notification for the request to stop following without stopping the process.

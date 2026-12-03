@@ -111,3 +111,27 @@ No latency median moved by the 20% investigation threshold.
 | Decorate: 100 markers outside page | 22.00 | 21.03 | 0 | 0 |
 | Decorate: 10,000 markers outside page | 36.26 | 36.44 | 0 | 0 |
 | Decorate: 1,000 markers in page | 33,548 | 35,276 | 59,760 | 12 |
+
+## Alternative instances and HTTP MCP: 2026-12-03, Linux amd64
+
+Measured before and after the changes on the same host with Go 1.27.3,
+Intel Core i5-7200U @ 2.50 GHz, Linux 6.18.36-amd64-desktop-rolling,
+`-cpu=1`, `-benchtime=500ms`, `-count=3`. These are microbenchmarks of the
+existing fixtures, not end-to-end terminal latency or process memory. Raw
+samples: [before](results/2026-12-03-linux-amd64-alternatives-before.txt) and
+[after](results/2026-12-03-linux-amd64-alternatives-after.txt). Values are
+medians; allocations are unchanged, and no latency change reached the 20%
+investigation threshold.
+
+| Benchmark | Before ns/op | After ns/op | B/op | allocs/op |
+| --- | ---: | ---: | ---: | ---: |
+| Render | 70,991 | 69,529 | 21,024 | 208 |
+| Open | 59,437 | 61,809 | 27,249 | 164 |
+| Switch | 53,713 | 56,290 | 24,313 | 167 |
+| Clear | 52,614 | 53,562 | 35,376 | 164 |
+| Enter | 51,953 | 52,004 | 30,512 | 163 |
+| Repeated clear | 53,525 | 53,673 | 35,360 | 163 |
+| Decorate: 0 markers outside page | 9.508 | 9.563 | 0 | 0 |
+| Decorate: 100 markers outside page | 20.74 | 20.63 | 0 | 0 |
+| Decorate: 10,000 markers outside page | 34.76 | 34.56 | 0 | 0 |
+| Decorate: 1,000 markers in page | 31,417 | 33,749 | 59,760 | 12 |

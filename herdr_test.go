@@ -482,3 +482,45 @@ func TestProcessManagementNeverInvokesHerdr(t *testing.T) {
 		t.Fatalf("background process management invoked Herdr: %v", err)
 	}
 }
+
+func TestHerdrPeekAlternativeFromAnotherSession(t *testing.T) {
+	cfg := herdrTestConfig(t, "processes:\n  worker:\n    command: 'sleep 300'\n")
+	backend := newHerdrBackend()
+	if err := backend.ensureServer(); err != nil {
+		t.Fatal(err)
+	}
+	var ui herdrCreated
+	if err := backend.call(&ui, "workspace", "create", "--label", "pcx-alternative-test", "--cwd", cfg.Dir, "--no-focus"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = backend.call(nil, "workspace", "close", ui.Workspace.ID) })
+	t.Setenv("HERDR_ENV", "1")
+	t.Setenv("HERDR_SESSION", backend.Session)
+	t.Setenv("HERDR_PANE_ID", ui.RootPane.ID)
+	t.Setenv("HERDR_SOCKET_PATH", "")
+	owner := NewSession(cfg)
+	alt, err := owner.StartAlternative("worker", "printf 'alternative-pane-output\\n'; exec sleep 200")
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherCfg := *cfg
+	otherCfg.Name = cfg.Name + "-other"
+	otherCfg.Derived = false
+	viewer := NewSession(&otherCfg)
+	t.Cleanup(func() { viewer.PeekClose(); _ = owner.Kill(); _ = viewer.Kill() })
+	if err := viewer.Peek("@" + alt.ID); err != nil {
+		t.Fatal(err)
+	}
+	var view viewSpec
+	if err := readJSON(viewer.peekFile, &view); err != nil || view.LogPath != alt.Window.LogPath {
+		t.Fatalf("wrong alternative view: %+v %v", view, err)
+	}
+	for i := 0; i < 100; i++ {
+		out, err := viewer.views.output("pane", "read", viewer.peekPane, "--format", "text", "--lines", "100")
+		if err == nil && strings.Contains(string(out), "alternative-pane-output") {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("alternative output not visible in Herdr pane")
+}

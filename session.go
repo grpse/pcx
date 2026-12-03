@@ -158,9 +158,10 @@ type Window struct {
 }
 
 type Snapshot struct {
-	Windows map[string]Window
-	Table   Table
-	Peeking bool
+	Windows      map[string]Window
+	Table        Table
+	Peeking      bool
+	Alternatives map[string][]Alternative
 }
 
 func (s *Session) Snapshot() Snapshot {
@@ -173,10 +174,27 @@ func (s *Session) Snapshot() Snapshot {
 
 func (s *Session) snapshot() Snapshot {
 	table := psTable()
+	wins := s.windowsWith(table)
+	alternatives := map[string][]Alternative{}
+	records, _ := processSessions()
+	byGroup := map[string][]Alternative{}
+	for _, name := range s.cfg.names() {
+		group := s.cfg.Processes[name].commandIdentity()
+		alts, exists := byGroup[group]
+		if !exists {
+			alts = alternativesFromRecords(group, records)
+			byGroup[group] = alts
+		}
+		alternatives[name] = alts
+		for _, alt := range alts {
+			wins["@"+alt.ID] = alt.Window
+		}
+	}
 	return Snapshot{
-		Windows: s.windowsWith(table),
-		Table:   table,
-		Peeking: s.peeking(),
+		Windows:      wins,
+		Alternatives: alternatives,
+		Table:        table,
+		Peeking:      s.peeking(),
 	}
 }
 

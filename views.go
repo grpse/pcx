@@ -36,8 +36,17 @@ func (s *Session) splitCommand(target, direction, command string) (string, error
 	return created.Pane.ID, nil
 }
 
-func (s *Session) viewCommand(name string) (string, string, error) {
+func (s *Session) viewWindow(name string) (Window, bool) {
+	if id, ok := strings.CutPrefix(name, "@"); ok {
+		_, alt, err := s.findAlternative(id)
+		return alt.Window, err == nil
+	}
 	w, ok := s.ownWindows()[name]
+	return w, ok
+}
+
+func (s *Session) viewCommand(name string) (string, string, error) {
+	w, ok := s.viewWindow(name)
 	if !ok {
 		return "", "", fmt.Errorf("%s: no captured output — not started by pcx", name)
 	}
@@ -145,7 +154,7 @@ func (s *Session) peek(name string) error {
 	if s.clientPane == "" {
 		return fmt.Errorf("peek needs pcx to run inside a supported multiplexer")
 	}
-	w, ok := s.ownWindows()[name]
+	w, ok := s.viewWindow(name)
 	if !ok {
 		return fmt.Errorf("no captured output — not started by pcx")
 	}

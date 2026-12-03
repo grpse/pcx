@@ -23,7 +23,11 @@ const usage = `pcx - Herdr-backed process manager
                            down, restart and kill ask before acting
   pcx restart [name...]
   pcx status
-  pcx logs <name> [-n N]   dump the tail of a process's captured output
+  pcx run <name> -- <command>   start an editable alternative instance
+  pcx instances <name>          list instances for a config command
+  pcx instance <stop|kill|restart|logs|attach> <id> [options]
+  pcx mcp                       print the local HTTP MCP endpoint
+  pcx logs <name> [-n N] [-f] dump or follow the tail of a process's captured output
   pcx attach <name> [--pane|--tab|--workspace]
                            show a process's live output: split the current
                            tab, open a new tab, or create an output workspace
@@ -61,6 +65,12 @@ func main() {
 	if len(args) > 0 {
 		cmd, args = args[0], args[1:]
 	}
+	if cmd == "mcp" {
+		url, err := ensureMCPServer()
+		check(err)
+		fmt.Println(url)
+		return
+	}
 	if cmd == "sessions" { // global: no config needed
 		listSessions()
 		return
@@ -74,6 +84,18 @@ func main() {
 		cfg.Name, cfg.Derived = sanitize(*id), false
 	}
 	sess := NewSession(cfg)
+	if cmd == "" || cmd == "up" || cmd == "run" {
+		// Register the pcx client before starting the shared MCP service.
+		unregister, err := registerMCPClient(cfg)
+		if err == nil {
+			defer unregister()
+		} else {
+			fmt.Fprintln(os.Stderr, "pcx MCP registration:", err)
+		}
+		if _, err := ensureMCPServer(); err != nil {
+			fmt.Fprintln(os.Stderr, "pcx MCP:", err)
+		}
+	}
 	check(sess.Adopt())
 
 	// accepted anywhere, so `pcx down web -y` works like `pcx -y down web`
@@ -116,6 +138,79 @@ func main() {
 			fmt.Println(sess.Restart(n))
 		}
 
+	case "run":
+		if len(args) < 3 || args[1] != "--" {
+			fatal("run: use pcx run <name> -- <command>")
+		}
+		alt, err := sess.StartAlternative(args[0], strings.Join(args[2:], " "))
+		check(err)
+		fmt.Printf("%s: started instance %s (pid %d)\n", args[0], alt.ID, alt.Window.PID)
+
+	case "instances":
+		if len(args) != 1 {
+			fatal("instances: need a process name")
+		}
+		alts, err := sess.Alternatives(args[0])
+		check(err)
+		for _, alt := range alts {
+			fmt.Printf("%s\t%s\t%d\t%s\t%s\n", alt.ID, alt.Window.Status(), alt.Window.PID, alt.WorkDir, alt.Command)
+		}
+
+	case "instance":
+		if len(args) < 2 {
+			fatal("instance: need an action and instance id")
+		}
+		action, instanceID := args[0], args[1]
+		if action == "attach" {
+			mode := OpenWorkspace
+			for _, candidate := range OpenModes {
+				for _, arg := range args[2:] {
+					if arg == "--"+candidate {
+						mode = candidate
+					}
+				}
+			}
+			c, err := sess.Open("@"+instanceID, mode)
+			check(err)
+			if c != nil {
+				c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
+				check(c.Run())
+			}
+		} else if action == "logs" {
+			lines, follow := 200, false
+			for i := 2; i < len(args); i++ {
+				switch args[i] {
+				case "-f", "--follow":
+					follow = true
+				case "-n":
+					i++
+					if i >= len(args) {
+						fatal("instance logs: -n wants a number")
+					}
+					var err error
+					lines, err = strconv.Atoi(args[i])
+					check(err)
+				default:
+					fatal("instance logs: unknown option %q", args[i])
+				}
+			}
+			if follow {
+				check(sess.FollowAlternative(instanceID, lines, os.Stdout))
+			} else {
+				out, err := sess.AlternativeLogs(instanceID, lines)
+				check(err)
+				fmt.Print(out)
+			}
+		} else {
+			if action != "stop" && action != "kill" && action != "restart" {
+				fatal("instance: unknown action %q", action)
+			}
+			confirm(yes, "%s instance %s", action, instanceID)
+			alt, err := sess.AlternativeAction(instanceID, action)
+			check(err)
+			fmt.Printf("%s: %s (pid %d)\n", instanceID, action, alt.Window.PID)
+		}
+
 	case "status":
 		printStatus(cfg, sess)
 
@@ -123,19 +218,30 @@ func main() {
 		if len(args) == 0 {
 			fatal("logs: need a process name")
 		}
-		name, lines := args[0], 200
-		for i, a := range args {
-			if a == "-n" && i+1 < len(args) {
-				n, err := strconv.Atoi(args[i+1])
-				if err != nil {
+		name, lines, follow := args[0], 200, false
+		for i := 1; i < len(args); i++ {
+			switch args[i] {
+			case "-f", "--follow":
+				follow = true
+			case "-n":
+				i++
+				if i >= len(args) {
 					fatal("logs: -n wants a number")
 				}
-				lines = n
+				var err error
+				lines, err = strconv.Atoi(args[i])
+				check(err)
+			default:
+				fatal("logs: unknown option %q", args[i])
 			}
 		}
-		out, err := sess.Logs(name, lines)
-		check(err)
-		fmt.Print(out)
+		if follow {
+			check(sess.FollowLogs(name, lines, os.Stdout))
+		} else {
+			out, err := sess.Logs(name, lines)
+			check(err)
+			fmt.Print(out)
+		}
 
 	case "attach":
 		mode := OpenWorkspace
@@ -206,10 +312,10 @@ func printStatus(cfg *Config, sess *Session) {
 }
 
 func listSessions() {
-	records, err := processSessions()
+	infos, err := sessionInfos()
 	check(err)
-	for _, record := range records {
-		fmt.Printf("%-20s %s\n", record.Name, record.Config)
+	for _, info := range infos {
+		fmt.Printf("%-20s %s  workdir=%s  branch=%s  worktree=%s  running=%d\n", info.Name, info.Config, info.WorkDir, info.Branch, info.Worktree, info.Running)
 	}
 }
 

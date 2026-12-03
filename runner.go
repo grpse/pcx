@@ -44,6 +44,8 @@ func init() {
 		os.Exit(runManaged(os.Args[2]))
 	case "__pcx_schedule":
 		os.Exit(runScheduler(os.Args[2]))
+	case "__pcx_mcp":
+		os.Exit(runMCPServer(os.Args[2]))
 	case "__pcx_view":
 		os.Exit(runView(os.Args[2]))
 	}
@@ -98,9 +100,12 @@ func (s *Session) launch(w Window, p *Proc) error {
 	for i := 1; i < len(flags); i += 2 {
 		env = append(env, flags[i])
 	}
-	lockPath, err := commandLockPath(p.commandIdentity())
-	if err != nil {
-		return err
+	var lockPath string
+	if !p.alternative {
+		lockPath, err = commandLockPath(p.commandIdentity())
+		if err != nil {
+			return err
+		}
 	}
 	spec := runSpec{Command: shellCmd(p), Dir: p.WorkingDir, Env: env, StatePath: w.StatePath, LogPath: w.LogPath, LockPath: lockPath}
 	if err := writeJSON(specPath, spec); err != nil {

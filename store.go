@@ -12,14 +12,16 @@ import (
 
 // Processes belong to pcx, independently of any Herdr server or output view.
 type processSession struct {
-	Name       string            `json:"name"`
-	Config     string            `json:"config"`
-	WorkDir    string            `json:"work_dir,omitempty"`
-	Derived    bool              `json:"derived"`
-	Runs       map[string]Window `json:"runs"`
-	Queue      []string          `json:"queue,omitempty"`
-	Restarts   map[string]string `json:"restarts,omitempty"` // name to monitored run state path
-	RetryAfter map[string]int64  `json:"retry_after,omitempty"`
+	Name         string                 `json:"name"`
+	Config       string                 `json:"config"`
+	WorkDir      string                 `json:"work_dir,omitempty"`
+	CurrentDir   string                 `json:"current_dir,omitempty"`
+	Derived      bool                   `json:"derived"`
+	Runs         map[string]Window      `json:"runs"`
+	Alternatives map[string]Alternative `json:"alternatives,omitempty"`
+	Queue        []string               `json:"queue,omitempty"`
+	Restarts     map[string]string      `json:"restarts,omitempty"` // name to monitored run state path
+	RetryAfter   map[string]int64       `json:"retry_after,omitempty"`
 }
 
 func processStateDir() (string, error) {
@@ -93,7 +95,8 @@ func (s *Session) ensure() (bool, error) {
 	} else if !os.IsNotExist(err) {
 		return false, err
 	}
-	return true, saveSession(processSession{Name: s.cfg.Name, Config: s.cfg.Path, WorkDir: s.cfg.WorkDir, Derived: s.cfg.Derived, Runs: map[string]Window{}})
+	cwd, _ := os.Getwd()
+	return true, saveSession(processSession{Name: s.cfg.Name, Config: s.cfg.Path, WorkDir: s.cfg.WorkDir, CurrentDir: cwd, Derived: s.cfg.Derived, Runs: map[string]Window{}})
 }
 func (s *Session) Adopt() error {
 	err, managerErr := sessionCall(s, s.adopt)
@@ -115,7 +118,8 @@ func (s *Session) adopt() error {
 		return err
 	}
 	if mine.Runs == nil {
-		mine = processSession{Name: s.cfg.Name, Config: s.cfg.Path, WorkDir: s.cfg.WorkDir, Derived: true, Runs: map[string]Window{}}
+		cwd, _ := os.Getwd()
+		mine = processSession{Name: s.cfg.Name, Config: s.cfg.Path, WorkDir: s.cfg.WorkDir, CurrentDir: cwd, Derived: true, Runs: map[string]Window{}}
 	}
 	for _, other := range records {
 		if other.Name == mine.Name || !other.Derived || other.Config != s.cfg.Path || other.WorkDir != s.cfg.WorkDir {
