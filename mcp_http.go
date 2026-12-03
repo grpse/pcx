@@ -133,6 +133,7 @@ func ensureMCPServer() (string, error) {
 		return "", e
 	}
 	cmd := exec.Command(exe, "__pcx_mcp", path)
+	cmd.Env = mergedEnvironment(os.Environ(), []string{"PCX_MCP_LAUNCH_SHELL=" + executionShell()})
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if e = cmd.Start(); e != nil {
 		return "", e

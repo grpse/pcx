@@ -187,7 +187,22 @@ func mcpSession(a mcpArgs) (*Session, error) {
 	if a.Session != "" {
 		cfg.Name, cfg.Derived = sanitize(a.Session), false
 	}
-	return NewSession(cfg), nil
+	if path, err := sessionPath(cfg.Name); err == nil {
+		var record processSession
+		if readJSON(path, &record) == nil && record.Environment != nil {
+			reloaded, err := loadWithEnvironment(a.Config, a.WorkDir, record.Environment)
+			if err != nil {
+				return nil, err
+			}
+			reloaded.Name, reloaded.Derived = cfg.Name, cfg.Derived
+			cfg = reloaded
+		}
+	}
+	s := NewSession(cfg)
+	if shell := supportedShell([]string{os.Getenv("PCX_MCP_LAUNCH_SHELL")}); shell != "" {
+		s.shell = shell
+	}
+	return s, nil
 }
 func (c *rpcConnection) call(ctx context.Context, req rpcRequest) {
 	var p struct {

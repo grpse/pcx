@@ -97,6 +97,12 @@ func main() {
 		}
 	}
 	check(sess.Adopt())
+	if record, err := sess.record(); err == nil && record.Environment != nil {
+		reloaded, err := loadWithEnvironment(path, workDir, record.Environment)
+		check(err)
+		reloaded.Name, reloaded.Derived = cfg.Name, cfg.Derived
+		*cfg = *reloaded
+	}
 
 	// accepted anywhere, so `pcx down web -y` works like `pcx -y down web`
 	args, yes := takeFlag(args, "-y", "--yes")

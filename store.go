@@ -15,6 +15,8 @@ type processSession struct {
 	Name         string                 `json:"name"`
 	Config       string                 `json:"config"`
 	WorkDir      string                 `json:"work_dir,omitempty"`
+	Environment  []string               `json:"environment"`
+	Shell        string                 `json:"shell,omitempty"`
 	CurrentDir   string                 `json:"current_dir,omitempty"`
 	Derived      bool                   `json:"derived"`
 	Runs         map[string]Window      `json:"runs"`
@@ -90,13 +92,27 @@ func (s *Session) Ensure() (bool, error) {
 	return v.created, v.err
 }
 func (s *Session) ensure() (bool, error) {
-	if _, err := s.record(); err == nil {
+	if record, err := s.record(); err == nil {
+		changed := false
+		if record.Shell == "" {
+			record.Shell = s.launchShell()
+			changed = true
+		}
+		if record.Environment == nil {
+			record.Environment = s.launchEnvironment()
+			changed = true
+		}
+		if changed {
+			if err := saveSession(record); err != nil {
+				return false, err
+			}
+		}
 		return false, nil
 	} else if !os.IsNotExist(err) {
 		return false, err
 	}
 	cwd, _ := os.Getwd()
-	return true, saveSession(processSession{Name: s.cfg.Name, Config: s.cfg.Path, WorkDir: s.cfg.WorkDir, CurrentDir: cwd, Derived: s.cfg.Derived, Runs: map[string]Window{}})
+	return true, saveSession(processSession{Name: s.cfg.Name, Config: s.cfg.Path, WorkDir: s.cfg.WorkDir, CurrentDir: cwd, Shell: s.launchShell(), Environment: s.launchEnvironment(), Derived: s.cfg.Derived, Runs: map[string]Window{}})
 }
 func (s *Session) Adopt() error {
 	err, managerErr := sessionCall(s, s.adopt)
@@ -119,7 +135,7 @@ func (s *Session) adopt() error {
 	}
 	if mine.Runs == nil {
 		cwd, _ := os.Getwd()
-		mine = processSession{Name: s.cfg.Name, Config: s.cfg.Path, WorkDir: s.cfg.WorkDir, CurrentDir: cwd, Derived: true, Runs: map[string]Window{}}
+		mine = processSession{Name: s.cfg.Name, Config: s.cfg.Path, WorkDir: s.cfg.WorkDir, CurrentDir: cwd, Shell: s.launchShell(), Environment: s.launchEnvironment(), Derived: true, Runs: map[string]Window{}}
 	}
 	for _, other := range records {
 		if other.Name == mine.Name || !other.Derived || other.Config != s.cfg.Path || other.WorkDir != s.cfg.WorkDir {

@@ -172,7 +172,7 @@ func runScheduler(path string) int {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
-		cfg, err := Load(record.Config)
+		cfg, err := loadWithEnvironment(record.Config, record.WorkDir, record.Environment)
 		if err != nil {
 			unlockManager(manager)
 			fmt.Fprintln(os.Stderr, err)
@@ -197,7 +197,7 @@ func runScheduler(path string) int {
 			time.Sleep(time.Second)
 			continue
 		}
-		s := &Session{cfg: cfg, backend: newHerdrBackend()}
+		s := &Session{cfg: cfg, shell: record.Shell, backend: newHerdrBackend()}
 		name := record.Queue[0]
 		p := cfg.Processes[name]
 		if wait := time.Until(time.Unix(0, record.RetryAfter[name])); wait > 0 {

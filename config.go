@@ -28,6 +28,7 @@ type Proc struct {
 	Name        string `yaml:"-"`
 	rawCommand  string
 	alternative bool
+	launchShell string
 }
 
 type Scheduling struct {
@@ -87,6 +88,11 @@ func Load(path string) (*Config, error) {
 
 // LoadWithWorkDir overrides every process working directory when workDir is set.
 func LoadWithWorkDir(path, workDir string) (*Config, error) {
+	return loadWithEnvironment(path, workDir, nil)
+}
+
+// A nil environment means the current process environment.
+func loadWithEnvironment(path, workDir string, environment []string) (*Config, error) {
 	if workDir != "" {
 		var err error
 		workDir, err = filepath.Abs(workDir)
@@ -151,8 +157,8 @@ func LoadWithWorkDir(path, workDir string) (*Config, error) {
 		}
 		p.Name = name
 		p.rawCommand = p.Command
-		p.Command = expand(p.Command, cfg.Vars)
-		p.WorkingDir = expand(p.WorkingDir, cfg.Vars)
+		p.Command = expandWithEnvironment(p.Command, cfg.Vars, environment)
+		p.WorkingDir = expandWithEnvironment(p.WorkingDir, cfg.Vars, environment)
 		if workDir != "" {
 			p.WorkingDir = workDir
 		}
@@ -163,7 +169,7 @@ func LoadWithWorkDir(path, workDir string) (*Config, error) {
 			p.WorkingDir = filepath.Join(cfg.Dir, p.WorkingDir)
 		}
 		for i, e := range p.Environment {
-			p.Environment[i] = expand(e, cfg.Vars)
+			p.Environment[i] = expandWithEnvironment(e, cfg.Vars, environment)
 		}
 		if p.Namespace == "" {
 			p.Namespace = "default"
@@ -175,10 +181,24 @@ func LoadWithWorkDir(path, workDir string) (*Config, error) {
 // expand resolves ${ENV} first, then the Go template against vars — the same
 // two-step process-compose uses for '{{or "${WORKING_DIR}" .WORKING_DIR}}'.
 func expand(s string, vars map[string]string) string {
+	return expandWithEnvironment(s, vars, nil)
+}
+
+func expandWithEnvironment(s string, vars map[string]string, environment []string) string {
 	if s == "" {
 		return s
 	}
-	s = os.ExpandEnv(s)
+	if environment == nil {
+		s = os.ExpandEnv(s)
+	} else {
+		values := map[string]string{}
+		for _, entry := range environment {
+			if k, v, ok := strings.Cut(entry, "="); ok {
+				values[k] = v
+			}
+		}
+		s = os.Expand(s, func(key string) string { return values[key] })
+	}
 	return expandTemplate(s, vars)
 }
 

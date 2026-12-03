@@ -141,7 +141,7 @@ func TestCapturedLogsExitStatusAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(output, "pcx-log:from-yaml:\n") || strings.Contains(output, "stale-caller-id") || !strings.Contains(output, cfg.Dir) || !strings.Contains(output, "stderr-output") || !strings.Contains(output, "tty-output") {
+	if !strings.Contains(output, "pcx-log:from-yaml:stale-caller-id\n") || !strings.Contains(output, cfg.Dir) || !strings.Contains(output, "stderr-output") || !strings.Contains(output, "tty-output") {
 		t.Fatalf("wrong environment, pane context, or directory: %q", output)
 	}
 	if tail, err := s.Logs(name, 1); err != nil || tail != "tty-output\n" {

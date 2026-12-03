@@ -95,11 +95,28 @@ func (s *Session) launch(w Window, p *Proc) error {
 		w.LogPath = specPath + ".log"
 	}
 	w.Dead, w.ExitCode = true, -1
-	flags := windowEnv(p)
-	var env []string
-	for i := 1; i < len(flags); i += 2 {
-		env = append(env, flags[i])
+	record, err := s.record()
+	if err != nil {
+		return err
 	}
+	shell := p.launchShell
+	if shell == "" {
+		shell = record.Shell
+	}
+	if shell == "" {
+		shell = s.launchShell()
+	}
+	if record.Shell == "" {
+		record.Shell = shell
+		if err := saveSession(record); err != nil {
+			return err
+		}
+	}
+	base := record.Environment
+	if base == nil {
+		base = s.launchEnvironment()
+	}
+	env := mergedEnvironment(base, p.Environment)
 	var lockPath string
 	if !p.alternative {
 		lockPath, err = commandLockPath(p.commandIdentity())
@@ -107,15 +124,11 @@ func (s *Session) launch(w Window, p *Proc) error {
 			return err
 		}
 	}
-	spec := runSpec{Command: shellCmd(p), Dir: p.WorkingDir, Env: env, StatePath: w.StatePath, LogPath: w.LogPath, LockPath: lockPath}
+	spec := runSpec{Command: shellCmd(p, shell, ""), Dir: p.WorkingDir, Env: env, StatePath: w.StatePath, LogPath: w.LogPath, LockPath: lockPath}
 	if err := writeJSON(specPath, spec); err != nil {
 		return err
 	}
 	if err := writeJSON(w.StatePath, runState{Dead: true, ExitCode: -1}); err != nil {
-		return err
-	}
-	record, err := s.record()
-	if err != nil {
 		return err
 	}
 	record.Runs[w.Name] = w

@@ -14,18 +14,20 @@ import (
 )
 
 type Session struct {
-	cfg        *Config
-	peekPane   string // the output pane beside the TUI
-	cmdPane    string // M's command-list pane below it
-	debugPane  string // D's internal diagnostics pane below the TUI
-	debugFile  *os.File
-	clientPane string
-	requests   chan managerRequest
-	backend    herdrBackend
-	views      herdrBackend
-	tmuxViews  bool
-	peekFile   string
-	lastOutput string
+	cfg         *Config
+	shell       string   // shell of the pcx client that initialized this session
+	environment []string // exported environment inherited from the invoking shell
+	peekPane    string   // the output pane beside the TUI
+	cmdPane     string   // M's command-list pane below it
+	debugPane   string   // D's internal diagnostics pane below the TUI
+	debugFile   *os.File
+	clientPane  string
+	requests    chan managerRequest
+	backend     herdrBackend
+	views       herdrBackend
+	tmuxViews   bool
+	peekFile    string
+	lastOutput  string
 }
 
 type managerRequest struct {
@@ -41,12 +43,14 @@ func NewSession(c *Config) *Session {
 	// The buffer lets producers enqueue while a command is running. The single
 	// consumer below remains the only execution context for manager work.
 	s := &Session{
-		cfg:        c,
-		requests:   make(chan managerRequest, 256),
-		debugFile:  debugFile,
-		clientPane: os.Getenv("HERDR_PANE_ID"),
-		backend:    newHerdrBackend(),
-		views:      newHerdrBackend(),
+		cfg:         c,
+		shell:       executionShell(),
+		environment: captureEnvironment(),
+		requests:    make(chan managerRequest, 256),
+		debugFile:   debugFile,
+		clientPane:  os.Getenv("HERDR_PANE_ID"),
+		backend:     newHerdrBackend(),
+		views:       newHerdrBackend(),
 	}
 	if os.Getenv("HERDR_ENV") == "1" {
 		s.views = currentHerdrBackend()
@@ -57,7 +61,7 @@ func NewSession(c *Config) *Session {
 	if s.tmuxViews {
 		s.clientPane = os.Getenv("TMUX_PANE")
 	}
-	s.debugf("manager created shell=%s client_pane=%s", executionShell(), s.clientPane)
+	s.debugf("manager created shell=%s client_pane=%s", s.shell, s.clientPane)
 	go s.manage()
 	return s
 }
@@ -409,17 +413,23 @@ func pidLocks(t Table) map[int]string {
 	return locks
 }
 
+func (s *Session) launchShell() string {
+	if s.shell != "" {
+		return s.shell
+	}
+	return executionShell()
+}
+
 // shellCmd applies the restart policy without a supervisor: the loop lives
 // inside the detached runner, so it keeps working when nothing is attached.
-func shellCmd(p *Proc) string {
-	shell := executionShell()
-	return asCurrentUser(shellCommand(p, shell, resolvedUserPath()))
+func shellCmd(p *Proc, shell, path string) string {
+	return asCurrentUser(shellCommand(p, shell, path))
 }
 
 func shellCommand(p *Proc, shell, path string) string {
 	var script string
 	if filepath.Base(shell) == "fish" {
-		run := shellQuote(shell) + " -l -c " + shellQuote(p.Command)
+		run := shellQuote(shell) + " -c " + shellQuote(p.Command)
 		switch p.Availability.Restart {
 		case "always":
 			script = fmt.Sprintf("while true; %s; sleep 1; end", run)
@@ -439,11 +449,10 @@ func shellCommand(p *Proc, shell, path string) string {
 			script = p.Command
 		}
 	}
-	// Start the same kind of login/interactive shell that invoked pcx. PATH is
-	// re-exported inside it so profile setup such as path_helper cannot put
-	// /usr/bin ahead of the account's own bins.
+	// Run in the selected shell without rerunning login profiles, preserving
+	// the invoking process's exported environment.
 	script = withUserPath(script, shell, path)
-	return "exec " + shellQuote(shell) + " -l -c " + shellQuote(script)
+	return "exec " + shellQuote(shell) + " -c " + shellQuote(script)
 }
 
 func withUserPath(cmd, shell, path string) string {
@@ -460,7 +469,9 @@ func withUserPath(cmd, shell, path string) string {
 	return "export PATH=" + shellQuote(path) + "; " + cmd
 }
 
-func resolvedUserPath() string {
+func resolvedUserPath() string { return resolvedUserPathForShell(executionShell()) }
+
+func resolvedUserPathForShell(shell string) string {
 	home := ""
 	if u := invokeUser(); u != nil {
 		home = u.HomeDir
@@ -469,7 +480,7 @@ func resolvedUserPath() string {
 		home, _ = os.UserHomeDir()
 	}
 	current := os.Getenv("PATH")
-	if sh := userShellPath(); sh != "" {
+	if sh := userShellPath(shell); sh != "" {
 		current = sh + ":" + current
 	}
 	return userPath(home, current)
@@ -512,8 +523,7 @@ func userBinDirs(home string) []string {
 	}
 }
 
-func userShellPath() string {
-	shell := executionShell()
+func userShellPath(shell string) string {
 	printPath := `printf '\n__PCX_PATH__%s\n' "$PATH"`
 	if filepath.Base(shell) == "fish" {
 		printPath = `printf '\n__PCX_PATH__%s\n' (string join : $PATH)`
@@ -615,16 +625,29 @@ func clientEnv() []string {
 	return envFlags(withResolvedPath(os.Environ()), nil)
 }
 
-func windowEnv(p *Proc) []string {
-	base := withResolvedPath(os.Environ())
-	if u := invokeUser(); u != nil && u.Uid != strconv.Itoa(os.Geteuid()) {
-		base = append(base, "HOME="+u.HomeDir, "USER="+u.Username, "LOGNAME="+u.Username)
+// captureEnvironment excludes only pcx's private daemon bootstrap variable.
+func captureEnvironment() []string {
+	out := make([]string, 0, len(os.Environ()))
+	for _, item := range os.Environ() {
+		if !strings.HasPrefix(item, "PCX_MCP_LAUNCH_SHELL=") {
+			out = append(out, item)
+		}
 	}
-	return envFlags(base, p.Environment)
+	return out
+}
+
+func (s *Session) launchEnvironment() []string {
+	if s.environment != nil {
+		return append([]string{}, s.environment...)
+	}
+	return captureEnvironment()
 }
 
 func withResolvedPath(env []string) []string {
-	path := resolvedUserPath()
+	return withPath(env, resolvedUserPath())
+}
+
+func withPath(env []string, path string) []string {
 	if path == "" {
 		return env
 	}
@@ -643,7 +666,7 @@ func envFlags(base, overlay []string) []string {
 	vals := map[string]string{}
 	add := func(e string) {
 		k, v, ok := strings.Cut(e, "=")
-		if !ok || strings.HasPrefix(k, "TMUX") || strings.HasPrefix(k, "HERDR_") {
+		if !ok || strings.HasPrefix(k, "TMUX") || strings.HasPrefix(k, "HERDR_") || k == "PCX_MCP_LAUNCH_SHELL" {
 			return
 		}
 		if _, seen := vals[k]; !seen {

@@ -221,16 +221,17 @@ See `examples/` for a full catalog and a demo you can run.
 - A detached pcx runner hosts each command in a pseudoterminal, preserving
   terminal output behavior and capturing stdout and stderr in a private log.
   It records the process PID and exit status independently of Herdr views.
-- Commands inherit the invoking pcx's environment, with YAML overrides and
-  stale multiplexer context removed. Launch specifications, exit state, and
-  output logs live under `${XDG_STATE_HOME:-~/.local/state}/pcx`. Launch
-  specifications are removed after the runner reads them. A file lock
-  serializes process management across clients.
+- Commands inherit the exported environment of the shell that started the pcx
+  session. Process `environment` entries override those values. The snapshot,
+  which may contain secrets, is kept in the private (mode `0600`) session state
+  file until the session is removed. Schedulers and MCP launches reuse it.
+  Shell variables that were not exported are not available to child processes.
+  Launch specifications are removed after the runner reads them.
 - pcx detects the invoking shell from its parent process chain (Bash, Zsh, Fish,
-  Sh, Dash, Ash, or Ksh), then runs commands in that shell's login environment;
-  `$SHELL` and `/bin/sh` are fallbacks. `sudo pcx` still runs commands as
-  `$SUDO_USER`. `PATH` is the selected shell's `PATH` with `~/.local/bin` and
-  `~/bin` first, so user-space commands win over `/usr/bin`.
+  Sh, Dash, Ash, or Ksh), with `$SHELL` and `/bin/sh` as fallbacks. The chosen
+  shell is saved for scheduled starts and alternative-instance restarts. pcx
+  invokes it without rerunning login profiles, preserving the inherited `PATH`
+  and other exported values. `sudo pcx` still runs commands as `$SUDO_USER`.
 - Stop signals the managed process and its descendants. Restart sends TERM,
   waits briefly, and uses KILL if needed before launching the replacement.
 - Restart policies use the selected shell's own loop syntax inside the runner,

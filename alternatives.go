@@ -21,6 +21,7 @@ type Alternative struct {
 	Name    string `json:"name"`
 	Group   string `json:"group"`
 	Command string `json:"command"`
+	Shell   string `json:"shell,omitempty"`
 	Session string `json:"session"`
 	WorkDir string `json:"work_dir"`
 	Process Proc   `json:"process"`
@@ -100,13 +101,17 @@ func (s *Session) startAlternative(name, command string) (Alternative, error) {
 	}
 	id := hex.EncodeToString(b[:])
 	proc := *p
-	proc.Command = expand(command, s.cfg.Vars)
+	proc.Command = command
 	proc.alternative = true
 	alt := Alternative{ID: id, Name: name, Group: p.commandIdentity(), Command: command, Session: s.cfg.Name, WorkDir: proc.WorkingDir, Process: proc}
 	record, err := s.record()
 	if err != nil {
 		return Alternative{}, err
 	}
+	proc.Command = expandWithEnvironment(command, s.cfg.Vars, record.Environment)
+	alt.Process = proc
+	alt.Shell = record.Shell
+	proc.launchShell = alt.Shell
 	if record.Alternatives == nil {
 		record.Alternatives = map[string]Alternative{}
 	}
@@ -205,6 +210,7 @@ func (s *Session) alternativeAction(id, action string) (Alternative, error) {
 	}
 	proc := alt.Process
 	proc.alternative = true
+	proc.launchShell = alt.Shell
 	// The launch remains owned by the original session even when requested elsewhere.
 	owner := *s
 	cfg := *s.cfg
