@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -22,6 +23,7 @@ type runSpec struct {
 	Env       []string `json:"env"`
 	StatePath string   `json:"state_path"`
 	LogPath   string   `json:"log_path"`
+	LockPath  string   `json:"lock_path,omitempty"`
 }
 type runState struct {
 	PID        int    `json:"pid"`
@@ -96,7 +98,11 @@ func (s *Session) launch(w Window, p *Proc) error {
 	for i := 1; i < len(flags); i += 2 {
 		env = append(env, flags[i])
 	}
-	spec := runSpec{Command: shellCmd(p), Dir: p.WorkingDir, Env: env, StatePath: w.StatePath, LogPath: w.LogPath}
+	lockPath, err := commandLockPath(p.commandIdentity())
+	if err != nil {
+		return err
+	}
+	spec := runSpec{Command: shellCmd(p), Dir: p.WorkingDir, Env: env, StatePath: w.StatePath, LogPath: w.LogPath, LockPath: lockPath}
 	if err := writeJSON(specPath, spec); err != nil {
 		return err
 	}
@@ -189,6 +195,26 @@ func runManaged(path string) int {
 	copied := make(chan struct{})
 	go func() { _, _ = io.Copy(log, terminal); close(copied) }()
 	state := runState{PID: c.Process.Pid, ExitCode: -1}
+	if spec.LockPath != "" {
+		if err := os.MkdirAll(filepath.Dir(spec.LockPath), 0o700); err != nil {
+			signalTree(state.PID, syscall.SIGKILL)
+			_ = c.Wait()
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		if err := os.WriteFile(spec.LockPath, []byte(strconv.Itoa(state.PID)+"\n"), 0o600); err != nil {
+			signalTree(state.PID, syscall.SIGKILL)
+			_ = c.Wait()
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		defer func() {
+			data, err := os.ReadFile(spec.LockPath)
+			if err == nil && strings.TrimSpace(string(data)) == strconv.Itoa(state.PID) {
+				_ = os.Remove(spec.LockPath)
+			}
+		}()
+	}
 	if err := writeJSON(spec.StatePath, state); err != nil {
 		signalTree(state.PID, syscall.SIGKILL)
 		_ = c.Wait()

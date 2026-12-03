@@ -245,7 +245,11 @@ func (s *Session) external(t Table, wins map[string]Window) {
 		if cmd == "" {
 			continue
 		}
-		if pid, path := commandLock(cmd, t); pid > 1 {
+		// Keep the owning session's captured logs and normal signal handling.
+		if w, ok := wins[name]; ok && !w.Dead && w.StatePath != "" {
+			continue
+		}
+		if pid, path := commandLock(s.cfg.Processes[name].commandIdentity(), t); pid > 1 {
 			wins[name] = Window{Name: name, PID: pid, External: true, LockPath: path}
 			continue
 		}
@@ -302,12 +306,26 @@ func commandMatches(args, command string) bool {
 
 // commandLock identifies a process by the hash of the configured command.
 // The lock contains the actual PID, which must still be present in the process table.
-func commandLock(command string, t Table) (int, string) {
+func (p *Proc) commandIdentity() string {
+	if p.rawCommand != "" {
+		return strings.TrimSpace(p.rawCommand)
+	}
+	return strings.TrimSpace(p.Command)
+}
+
+func commandLockPath(command string) (string, error) {
 	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".pcx", "pids", hash([]byte(strings.TrimSpace(command)))+".lock"), nil
+}
+
+func commandLock(command string, t Table) (int, string) {
+	path, err := commandLockPath(command)
 	if err != nil {
 		return 0, ""
 	}
-	path := filepath.Join(home, ".pcx", "pids", hash([]byte(strings.TrimSpace(command)))+".lock")
 	pid := lockPID(path, t)
 	if pid == 0 {
 		return 0, ""

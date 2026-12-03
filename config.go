@@ -25,7 +25,8 @@ type Proc struct {
 		Restart string `yaml:"restart"` // always | on_failure | no (default)
 	} `yaml:"availability"`
 
-	Name string `yaml:"-"`
+	Name       string `yaml:"-"`
+	rawCommand string
 }
 
 type Scheduling struct {
@@ -148,6 +149,7 @@ func LoadWithWorkDir(path, workDir string) (*Config, error) {
 			return nil, fmt.Errorf("process %q: no command", name)
 		}
 		p.Name = name
+		p.rawCommand = p.Command
 		p.Command = expand(p.Command, cfg.Vars)
 		p.WorkingDir = expand(p.WorkingDir, cfg.Vars)
 		if workDir != "" {

@@ -3,7 +3,11 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func TestWorkDirOverrideAndSessionIsolation(t *testing.T) {
@@ -57,4 +61,56 @@ func TestWorkDirExternalDetectionUsesCommandLine(t *testing.T) {
 	if w := wins["worker"]; w.PID != 42 || !w.External {
 		t.Fatalf("matched window = %+v, want external PID 42", w)
 	}
+}
+
+func TestManagedCommandDetectedAcrossWorkdirs(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	firstDir, secondDir := t.TempDir(), t.TempDir()
+	command := "exec sleep 300 # pcx-cross-workdir-test"
+	load := func(dir, description string) *Config {
+		path := filepath.Join(dir, "process-compose.yml")
+		content := "processes:\n  worker:\n    command: '  " + command + "  '\n    description: " + description + "\n"
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadWithWorkDir(path, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+	first := NewSession(load(firstDir, "first"))
+	second := NewSession(load(secondDir, "second"))
+	t.Cleanup(func() { _ = first.Kill(); _ = second.Kill() })
+	if msg := first.Start("worker"); !strings.Contains(msg, "started") {
+		t.Fatal(msg)
+	}
+	owned := first.Windows()["worker"]
+	if owned.External || owned.StatePath == "" || owned.Dead {
+		t.Fatalf("owner lost managed process: %+v", owned)
+	}
+	lock, err := commandLockPath(command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(lock); err != nil || strings.TrimSpace(string(data)) != strconv.Itoa(owned.PID) {
+		t.Fatalf("lock = %q, error %v, want PID %d", data, err, owned.PID)
+	}
+	found := second.Windows()["worker"]
+	if !found.External || found.PID != owned.PID || found.LockPath != lock {
+		t.Fatalf("second workdir did not detect managed process: %+v, want PID %d", found, owned.PID)
+	}
+	if msg := second.Start("worker"); !strings.Contains(msg, "already running") {
+		t.Fatalf("duplicate start: %s", msg)
+	}
+	first.Stop("worker", syscall.SIGTERM)
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(lock); os.IsNotExist(err) {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("command lock remains after process exits")
 }

@@ -120,9 +120,10 @@ The `running_check` configuration option is no longer used.
 
 A command can also be identified by `~/.pcx/pids/<id>.lock`, where `<id>` is
 the first eight hexadecimal digits of the SHA-256 hash of the configured
-command after trimming whitespace from its ends. The lock can identify a process
-whose runtime arguments differ from the configured command. Its contents must
-be a live PID. Legacy numeric `~/.pcx/pids/<pid>.lock` files are also recognized
+command value from the config after trimming whitespace from its ends, before
+variable expansion. pcx creates this lock when it starts the process and removes
+it when the process exits. The lock can identify a process whose runtime
+arguments differ from the configured command. Its contents must be a live PID. Legacy numeric `~/.pcx/pids/<pid>.lock` files are also recognized
 when their process's exact command matches. Store the actual PID as plain text
 in the lock file. These processes appear as `running`, even when launched by another
 command. Sending any signal through pcx uses `kill -9` on the stored PID and
