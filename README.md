@@ -291,7 +291,7 @@ Press `a` on a process in the TUI to edit its configured command. Enter starts
 an additional instance; Escape cancels. Expand the process to see its instances
 from every pcx session with the same trimmed config `command` value. Each row
 shows its ID, status, PID, working directory and actual command. Select an
-instance to stop (`x`), kill (`X`), restart (`r`), peek (`l`), or open its
+instance to stop (`x`), kill (`X`), restart (`r`), remove (`z`), peek (`l`), or open its
 output (`o`). Each run belongs to the session that launched it, even when it is
 controlled from another worktree. The original process and other instances are
 not replaced.
@@ -309,10 +309,13 @@ pcx -f /other/process-compose.yaml instance attach INSTANCE_ID --workspace
 pcx -f /other/process-compose.yaml instance restart INSTANCE_ID -y
 pcx -f /other/process-compose.yaml instance stop INSTANCE_ID -y
 pcx -f /other/process-compose.yaml instance kill INSTANCE_ID -y
+pcx -f /other/process-compose.yaml instance remove INSTANCE_ID -y
 pcx -f /other/process-compose.yaml logs web -f
 ```
 
-Instances use the launching process's working directory, environment and
+Removing an instance stops it if it is running, then removes its entry; its
+captured log file is retained. Stopping the main process leaves alternatives
+running. Instances use the launching process's working directory, environment and
 restart configuration, and capture output independently. The instance ID is
 stable across restarts. `pcx kill` removes all runs owned by that session.
 
@@ -349,7 +352,7 @@ restart, kill, and launch actions run when the corresponding tool is called.
 | `pcx_kill_session` | none | Kill the session's managed runs and remove it. |
 | `pcx_instances` | `name` | List alternative instances matching a config command. |
 | `pcx_start_instance` | `name`, `command` | Start an edited command as a new instance. |
-| `pcx_instance_action` | `id`, `action` (`stop`, `kill`, or `restart`) | Control one instance. |
+| `pcx_instance_action` | `id`, `action` (`stop`, `kill`, `restart`, or `remove`) | Control or remove one instance. |
 | `pcx_logs` | `name` or `id`, optional `lines` | Read a captured output tail. |
 | `pcx_follow_logs` | `name` or `id`, optional `lines` | Stream the tail and subsequent output. |
 | `pcx_open_output` | `name` or `id`, optional `mode` (`pane`, `tab`, or `workspace`) | Open a multiplexer output view. |

@@ -304,6 +304,12 @@ func (m model) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.confirm(m.targets(cur), "stop", func(n string) string { return m.control(n, "stop", syscall.SIGTERM) })
 	case "X":
 		return m.confirm(m.targets(cur), "SIGKILL", func(n string) string { return m.control(n, "kill", syscall.SIGKILL) })
+	case "z":
+		if !strings.HasPrefix(cur.proc, "@") {
+			m.status = "z: select an alternative instance"
+			break
+		}
+		return m.confirm([]string{cur.proc}, "stop and remove", func(n string) string { return m.control(n, "remove", 0) })
 	case "r":
 		return m.confirm(m.targets(cur), "restart", func(n string) string { return m.control(n, "restart", 0) })
 	case "u":
@@ -542,7 +548,7 @@ func (m *model) build() {
 					key := "instance:" + alt.ID
 					proc := "@" + alt.ID
 					live := !alt.Window.Dead
-					text := fmt.Sprintf("%s %s  %s  pid %d  %s  %s", arrowIf(live, m.expanded[key]), alt.ID[:8], alt.Window.Status(), alt.Window.PID, alt.WorkDir, alt.Command)
+					text := arrowIf(live, m.expanded[key]) + " " + m.alternativeLine(alt)
 					m.rows = append(m.rows, row{key: key, proc: proc, base: p.Name, leaf: !live, text: "    " + text})
 					if live && m.expanded[key] {
 						m.addNode(alt.Window.PID, 3, proc)
@@ -577,6 +583,25 @@ func (m *model) addNode(pid, depth int, proc string) {
 			m.addNode(kid, depth+1, proc)
 		}
 	}
+}
+
+func (m *model) alternativeLine(alt Alternative) string {
+	w := alt.Window
+	id := trunc(alt.ID, 9)
+	status := w.Status()
+	style := green
+	if w.Dead {
+		style = yellow
+		if w.Signal == "" && w.ExitCode != 0 {
+			style = red
+		}
+	}
+	label := bold.Render(id) + "  " + style.Render(fmt.Sprintf("%-14s", status))
+	if !w.Dead {
+		cpu, rss := totals(m.table, w.PID)
+		label += fmt.Sprintf("%6.1f%% %9s  pid %-7d ", cpu, human(rss), w.PID)
+	}
+	return label + dim.Render(alt.WorkDir+"  "+alt.Command)
 }
 
 func (m *model) instanceCount(name string) string {
@@ -646,7 +671,7 @@ func (m model) View() string {
 	for i := len(m.rows) - off; i < body; i++ {
 		b.WriteString("\n")
 	}
-	b.WriteString(helpS.Render(" a alternative · s start · x stop · X kill · r restart · l peek · o output · M commands · D debug · H/L scroll cmd · u/d all · space expand · q quit") + "\n")
+	b.WriteString(helpS.Render(" a alternative · z remove · s start · x stop · X kill · r restart · l peek · o output · M commands · D debug · H/L scroll cmd · u/d all · space expand · q quit") + "\n")
 	switch {
 	case m.editing != nil:
 		e := m.editing

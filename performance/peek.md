@@ -135,3 +135,26 @@ investigation threshold.
 | Decorate: 100 markers outside page | 20.74 | 20.63 | 0 | 0 |
 | Decorate: 10,000 markers outside page | 34.76 | 34.56 | 0 | 0 |
 | Decorate: 1,000 markers in page | 31,417 | 33,749 | 59,760 | 12 |
+
+## Alternative instance removal and process trees: 2026-12-03, Linux amd64
+
+Measured before and after on the same Intel Core i5-7200U @ 2.50 GHz host,
+Linux 6.18.36-amd64-desktop-rolling, Go 1.27.3, with `-cpu=1`,
+`-benchtime=500ms`, and `-count=3`. Raw samples: [before](results/2026-12-03-linux-amd64-instance-removal-before.txt)
+and [after](results/2026-12-03-linux-amd64-instance-removal-after.txt). These
+are microbenchmarks, not terminal latency or resident-memory measurements.
+Values below are medians; allocations were unchanged and no latency change
+reached the 20% investigation threshold.
+
+| Benchmark | Before ns/op | After ns/op | B/op | allocs/op |
+| --- | ---: | ---: | ---: | ---: |
+| Render | 69,042 | 69,419 | 21,024 | 208 |
+| Open | 60,717 | 58,687 | 27,249 | 164 |
+| Switch | 55,578 | 53,563 | 24,313 | 167 |
+| Clear | 54,396 | 51,496 | 35,376 | 164 |
+| Enter | 51,677 | 49,930 | 30,512 | 163 |
+| Repeated clear | 54,855 | 52,450 | 35,360 | 163 |
+| Decorate: 0 markers outside page | 9.449 | 9.571 | 0 | 0 |
+| Decorate: 100 markers outside page | 20.41 | 20.37 | 0 | 0 |
+| Decorate: 10,000 markers outside page | 34.61 | 35.57 | 0 | 0 |
+| Decorate: 1,000 markers in page | 32,888 | 33,784 | 59,760 | 12 |

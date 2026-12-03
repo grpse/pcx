@@ -131,7 +131,7 @@ func serveMCP(conn net.Conn) {
 var mcpDocumentation string
 
 func mcpTools() []any {
-	common := map[string]any{"config": map[string]any{"type": "string", "description": "Absolute path to process config"}, "workdir": map[string]any{"type": "string", "description": "Optional working-directory override"}, "name": map[string]any{"type": "string", "description": "Config process name"}, "id": map[string]any{"type": "string", "description": "Alternative instance ID"}, "command": map[string]any{"type": "string", "description": "Edited shell command"}, "action": map[string]any{"type": "string", "enum": []string{"stop", "kill", "restart"}}, "lines": map[string]any{"type": "integer", "description": "Number of tail lines (default 200)"}, "session": map[string]any{"type": "string", "description": "Optional explicit pcx session ID (-n)"}, "mode": map[string]any{"type": "string", "enum": []string{"pane", "tab", "workspace"}}, "signal": map[string]any{"type": "string", "enum": []string{"term", "kill"}}}
+	common := map[string]any{"config": map[string]any{"type": "string", "description": "Absolute path to process config"}, "workdir": map[string]any{"type": "string", "description": "Optional working-directory override"}, "name": map[string]any{"type": "string", "description": "Config process name"}, "id": map[string]any{"type": "string", "description": "Alternative instance ID"}, "command": map[string]any{"type": "string", "description": "Edited shell command"}, "action": map[string]any{"type": "string", "enum": []string{"stop", "kill", "restart", "remove"}}, "lines": map[string]any{"type": "integer", "description": "Number of tail lines (default 200)"}, "session": map[string]any{"type": "string", "description": "Optional explicit pcx session ID (-n)"}, "mode": map[string]any{"type": "string", "enum": []string{"pane", "tab", "workspace"}}, "signal": map[string]any{"type": "string", "enum": []string{"term", "kill"}}}
 	defs := []struct {
 		name, desc       string
 		fields, required []string
@@ -144,7 +144,7 @@ func mcpTools() []any {
 		{"pcx_kill_session", "Kill managed processes and remove the session", []string{"config", "workdir"}, []string{"config"}},
 		{"pcx_instances", "List alternative instances across workdirs for a process", []string{"config", "workdir", "name"}, []string{"config", "name"}},
 		{"pcx_start_instance", "Start an edited command as a new alternative instance", []string{"config", "workdir", "name", "command"}, []string{"config", "name", "command"}},
-		{"pcx_instance_action", "Stop, kill or restart one alternative instance", []string{"config", "workdir", "id", "action"}, []string{"config", "id", "action"}},
+		{"pcx_instance_action", "Stop, kill, restart or remove one alternative instance", []string{"config", "workdir", "id", "action"}, []string{"config", "id", "action"}},
 		{"pcx_logs", "Read captured output for a config process or instance", []string{"config", "workdir", "name", "id", "lines"}, []string{"config"}},
 		{"pcx_follow_logs", "Stream captured output in MCP log notifications until exit or cancellation", []string{"config", "workdir", "name", "id", "lines"}, []string{"config"}},
 		{"pcx_open_output", "Open a captured process or instance in a multiplexer output view", []string{"config", "workdir", "name", "id", "mode"}, []string{"config"}},

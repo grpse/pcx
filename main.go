@@ -25,7 +25,7 @@ const usage = `pcx - Herdr-backed process manager
   pcx status
   pcx run <name> -- <command>   start an editable alternative instance
   pcx instances <name>          list instances for a config command
-  pcx instance <stop|kill|restart|logs|attach> <id> [options]
+  pcx instance <stop|kill|restart|remove|logs|attach> <id> [options]
   pcx mcp                       print the local HTTP MCP endpoint
   pcx logs <name> [-n N] [-f] dump or follow the tail of a process's captured output
   pcx attach <name> [--pane|--tab|--workspace]
@@ -202,7 +202,7 @@ func main() {
 				fmt.Print(out)
 			}
 		} else {
-			if action != "stop" && action != "kill" && action != "restart" {
+			if action != "stop" && action != "kill" && action != "restart" && action != "remove" {
 				fatal("instance: unknown action %q", action)
 			}
 			confirm(yes, "%s instance %s", action, instanceID)

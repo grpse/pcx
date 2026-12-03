@@ -258,6 +258,26 @@ func (s *Session) external(t Table, wins map[string]Window) {
 			ours[pid] = true
 		}
 	}
+	// Alternative runs belong to their own entries even when their command or
+	// a child command exactly matches a configured primary process.
+	alternatives := map[int]bool{}
+	if records, err := processSessions(); err == nil {
+		for _, record := range records {
+			for id := range record.Alternatives {
+				w, ok := record.Runs[id]
+				if !ok {
+					continue
+				}
+				w = windowState(w)
+				if w.Dead || w.PID <= 1 {
+					continue
+				}
+				for _, pid := range append([]int{w.PID}, descendants(t, w.PID)...) {
+					alternatives[pid], ours[pid] = true, true
+				}
+			}
+		}
+	}
 	for _, name := range s.cfg.names() {
 		cmd := strings.TrimSpace(s.cfg.Processes[name].Command)
 		if cmd == "" {
@@ -267,13 +287,13 @@ func (s *Session) external(t Table, wins map[string]Window) {
 		if w, ok := wins[name]; ok && !w.Dead && w.StatePath != "" {
 			continue
 		}
-		if pid, path := commandLock(s.cfg.Processes[name].commandIdentity(), t); pid > 1 {
+		if pid, path := commandLock(s.cfg.Processes[name].commandIdentity(), t); pid > 1 && !alternatives[pid] {
 			wins[name] = Window{Name: name, PID: pid, External: true, LockPath: path}
 			continue
 		}
 		locked := 0
 		for pid := range locks {
-			if commandMatches(t.Procs[pid].Args, cmd) && (locked == 0 || pid < locked) {
+			if !alternatives[pid] && commandMatches(t.Procs[pid].Args, cmd) && (locked == 0 || pid < locked) {
 				locked = pid
 			}
 		}
@@ -745,6 +765,9 @@ func (s *Session) executedCommands(focus string) []string {
 	t := psTable()
 	wins := s.windowsWith(t)
 	w, ok := wins[focus]
+	if strings.HasPrefix(focus, "@") {
+		w, ok = s.viewWindow(focus)
+	}
 	if !ok || w.Dead {
 		if p := s.cfg.Processes[focus]; p != nil {
 			return []string{p.Command}

@@ -1,0 +1,36 @@
+goos: linux
+goarch: amd64
+pkg: github.com/gilbertoribeiro/process-compose-x
+cpu: Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz
+BenchmarkLogViewRender               	    7837	     68634 ns/op	   21024 B/op	     208 allocs/op
+BenchmarkLogViewRender               	    8965	     69042 ns/op	   21024 B/op	     208 allocs/op
+BenchmarkLogViewRender               	    8620	     70679 ns/op	   21024 B/op	     208 allocs/op
+BenchmarkLogViewOpen                 	    8539	     60717 ns/op	   27233 B/op	     164 allocs/op
+BenchmarkLogViewOpen                 	    9156	     62535 ns/op	   27249 B/op	     164 allocs/op
+BenchmarkLogViewOpen                 	    9318	     60503 ns/op	   27249 B/op	     164 allocs/op
+BenchmarkLogViewSwitch               	   10000	     55231 ns/op	   24313 B/op	     167 allocs/op
+BenchmarkLogViewSwitch               	   10000	     56825 ns/op	   24313 B/op	     167 allocs/op
+BenchmarkLogViewSwitch               	   11199	     55578 ns/op	   24312 B/op	     167 allocs/op
+BenchmarkLogViewClear                	   10000	     54396 ns/op	   35376 B/op	     164 allocs/op
+BenchmarkLogViewClear                	    9235	     55901 ns/op	   35376 B/op	     164 allocs/op
+BenchmarkLogViewClear                	   11376	     53662 ns/op	   35376 B/op	     164 allocs/op
+BenchmarkLogViewEnter                	   11613	     51578 ns/op	   30512 B/op	     163 allocs/op
+BenchmarkLogViewEnter                	    9984	     53630 ns/op	   30512 B/op	     163 allocs/op
+BenchmarkLogViewEnter                	   10000	     51677 ns/op	   30512 B/op	     163 allocs/op
+BenchmarkLogViewRepeatedClear        	    9180	     54855 ns/op	   35360 B/op	     163 allocs/op
+BenchmarkLogViewRepeatedClear        	   11067	     53629 ns/op	   35360 B/op	     163 allocs/op
+BenchmarkLogViewRepeatedClear        	    9015	     56208 ns/op	   35360 B/op	     163 allocs/op
+BenchmarkLogViewDecorateMarkers/markers_0         	63228716	         9.449 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLogViewDecorateMarkers/markers_0         	63343323	         9.443 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLogViewDecorateMarkers/markers_0         	63568224	         9.583 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLogViewDecorateMarkers/markers_100       	28810614	        20.37 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLogViewDecorateMarkers/markers_100       	29969647	        20.41 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLogViewDecorateMarkers/markers_100       	29422402	        20.66 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLogViewDecorateMarkers/markers_10000     	16893513	        35.19 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLogViewDecorateMarkers/markers_10000     	17478548	        34.47 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLogViewDecorateMarkers/markers_10000     	17516353	        34.61 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLogViewDecorateDenseMarkers              	   17403	     32756 ns/op	   59760 B/op	      12 allocs/op
+BenchmarkLogViewDecorateDenseMarkers              	   18421	     32888 ns/op	   59760 B/op	      12 allocs/op
+BenchmarkLogViewDecorateDenseMarkers              	   17433	     34053 ns/op	   59760 B/op	      12 allocs/op
+PASS
+ok  	github.com/gilbertoribeiro/process-compose-x	27.735s

@@ -515,12 +515,23 @@ func TestHerdrPeekAlternativeFromAnotherSession(t *testing.T) {
 	if err := readJSON(viewer.peekFile, &view); err != nil || view.LogPath != alt.Window.LogPath {
 		t.Fatalf("wrong alternative view: %+v %v", view, err)
 	}
+	visible := false
 	for i := 0; i < 100; i++ {
 		out, err := viewer.views.output("pane", "read", viewer.peekPane, "--format", "text", "--lines", "100")
 		if err == nil && strings.Contains(string(out), "alternative-pane-output") {
-			return
+			visible = true
+			break
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	t.Fatal("alternative output not visible in Herdr pane")
+	if !visible {
+		t.Fatal("alternative output not visible in Herdr pane")
+	}
+	if err := viewer.ShowCommands("@" + alt.ID); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(viewer.headerFile())
+	if err != nil || !strings.Contains(string(data), "sleep 200") {
+		t.Fatalf("alternative command pane: %q %v", data, err)
+	}
 }

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -268,9 +269,15 @@ func TestMCPHTTPAndSharedLifecycle(t *testing.T) {
 	if res.StatusCode != http.StatusForbidden {
 		t.Fatalf("cross-origin request: %d", res.StatusCode)
 	}
-	_, err = first.AlternativeAction(alt.ID, "kill")
-	if err != nil {
-		t.Fatal(err)
+	removed := post(map[string]any{"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": map[string]any{"name": "pcx_instance_action", "arguments": map[string]any{"config": first.cfg.Path, "id": alt.ID, "action": "remove"}}}, sid)
+	data, err = io.ReadAll(removed.Body)
+	removed.Body.Close()
+	if err != nil || bytes.Contains(data, []byte("isError")) {
+		t.Fatalf("MCP remove: %s %v", data, err)
+	}
+	remaining, err := first.Alternatives("service")
+	if err != nil || len(remaining) != 0 {
+		t.Fatalf("MCP remove left instances: %+v %v", remaining, err)
 	}
 	_ = first.Kill()
 	unregister()
@@ -290,4 +297,119 @@ func mustEndpointPath(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func TestPrimaryStopDoesNotAffectAlternativeAcrossSessions(t *testing.T) {
+	first, second := alternativeSessions(t)
+	// Use the exact same command for both runs, including its runtime arguments.
+	command := "exec sleep 217"
+	first.cfg.Processes["service"].Command = command
+	second.cfg.Processes["service"].Command = command
+	alt, err := first.StartAlternative("service", command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msg := second.Start("service"); !strings.Contains(msg, "started") {
+		t.Fatalf("start primary: %s", msg)
+	}
+	main := second.Windows()["service"]
+	if main.PID == alt.Window.PID {
+		t.Fatalf("primary matched alternative PID %d", main.PID)
+	}
+	if msg := second.Stop("service", syscall.SIGTERM); !strings.Contains(msg, "sent") {
+		t.Fatalf("stop primary: %s", msg)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if windowState(main).Dead {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !windowState(main).Dead {
+		t.Fatal("primary did not stop")
+	}
+	if windowState(alt.Window).Dead {
+		t.Fatal("primary stop stopped alternative")
+	}
+	// Looking for the primary from another session must not adopt the alternative.
+	if msg := second.Stop("service", syscall.SIGTERM); !strings.Contains(msg, "not running") {
+		t.Fatalf("alternative mistaken for main: %s", msg)
+	}
+	if windowState(alt.Window).Dead {
+		t.Fatal("second primary stop stopped alternative")
+	}
+}
+
+func TestRemoveAlternativeKeepsOtherRunsAndLogs(t *testing.T) {
+	first, second := alternativeSessions(t)
+	firstAlt, err := first.StartAlternative("service", "printf 'retained-log\\n'; exec sleep 200")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := first.StartAlternative("service", "exec sleep 201")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = second.AlternativeAction(firstAlt.ID, "remove"); err != nil {
+		t.Fatal(err)
+	}
+	if !windowState(firstAlt.Window).Dead {
+		t.Fatal("removed alternative still running")
+	}
+	if windowState(other.Window).Dead {
+		t.Fatal("removed a different alternative")
+	}
+	list, err := second.Alternatives("service")
+	if err != nil || len(list) != 1 || list[0].ID != other.ID {
+		t.Fatalf("remaining: %+v %v", list, err)
+	}
+	if _, err = os.Stat(firstAlt.Window.LogPath); err != nil {
+		t.Fatalf("captured log not retained: %v", err)
+	}
+	if _, err = second.AlternativeAction(other.ID, "remove"); err != nil {
+		t.Fatal(err)
+	}
+	list, err = second.Alternatives("service")
+	if err != nil || len(list) != 0 {
+		t.Fatalf("remaining: %+v %v", list, err)
+	}
+}
+
+func TestAlternativeTreeShowsStatsAndChildren(t *testing.T) {
+	first, _ := alternativeSessions(t)
+	m := newModel(first.cfg, first)
+	alt := Alternative{ID: "1234567890abcdef", Name: "service", Command: "worker --port 3001", WorkDir: "/tmp/worktree", Window: Window{PID: 42, ExitCode: -1}}
+	m.alternatives = map[string][]Alternative{"service": {alt}}
+	m.wins = map[string]Window{"@" + alt.ID: alt.Window}
+	m.table = Table{Procs: map[int]PS{42: {PID: 42, CPU: 1, RSS: 1024, Args: "worker"}, 43: {PID: 43, PPID: 42, CPU: 2, RSS: 2048, Args: "worker-child"}}, Kids: map[int][]int{42: {43}}}
+	m.expanded["proc:service"] = true
+	m.expanded["instance:"+alt.ID] = true
+	m.expanded["pid:42"] = true
+	m.build()
+	var text string
+	for _, r := range m.rows {
+		text += r.text + "\n"
+	}
+	for _, want := range []string{"3.0%", "3.0M", "worker-child", "worker --port 3001"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("tree missing %q: %s", want, text)
+		}
+	}
+}
+
+func TestAlternativeCommandTreeUsesInstancePID(t *testing.T) {
+	first, second := alternativeSessions(t)
+	alt, err := first.StartAlternative("service", "exec sleep 216")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type result struct{ commands []string }
+	got, err := sessionCall(second, func() result { return result{second.executedCommands("@" + alt.ID)} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.commands) == 0 {
+		t.Fatal("alternative command tree is empty")
+	}
 }

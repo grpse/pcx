@@ -161,7 +161,7 @@ func (s *Session) alternativeAction(id, action string) (Alternative, error) {
 		return alt, err
 	}
 	w := alt.Window
-	if action != "stop" && action != "kill" && action != "restart" {
+	if action != "stop" && action != "kill" && action != "restart" && action != "remove" {
 		return alt, fmt.Errorf("unknown action %q", action)
 	}
 	if !w.Dead && w.PID > 1 {
@@ -171,7 +171,7 @@ func (s *Session) alternativeAction(id, action string) (Alternative, error) {
 		}
 		signalTree(w.PID, sig)
 	}
-	if action != "restart" {
+	if action != "restart" && action != "remove" {
 		return alt, nil
 	}
 	if !w.Dead {
@@ -193,6 +193,15 @@ func (s *Session) alternativeAction(id, action string) (Alternative, error) {
 		if !windowState(w).Dead {
 			return alt, fmt.Errorf("instance %s did not stop", id)
 		}
+	}
+	if action == "remove" {
+		delete(record.Alternatives, id)
+		delete(record.Runs, id)
+		if err := saveSession(record); err != nil {
+			return alt, err
+		}
+		alt.Window = windowState(w)
+		return alt, nil
 	}
 	proc := alt.Process
 	proc.alternative = true
