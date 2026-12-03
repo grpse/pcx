@@ -24,9 +24,11 @@ type runSpec struct {
 	StatePath string   `json:"state_path"`
 	LogPath   string   `json:"log_path"`
 	LockPath  string   `json:"lock_path,omitempty"`
+	ReadyPath string   `json:"ready_path,omitempty"`
 }
 type runState struct {
 	PID        int    `json:"pid"`
+	RunnerPID  int    `json:"runner_pid,omitempty"`
 	Dead       bool   `json:"dead"`
 	ExitCode   int    `json:"exit_code"`
 	Signal     string `json:"signal,omitempty"`
@@ -116,7 +118,36 @@ func (s *Session) launch(w Window, p *Proc) error {
 	if base == nil {
 		base = s.launchEnvironment()
 	}
-	env := mergedEnvironment(base, p.Environment)
+	// Start the shell with the initiating environment so its own rc is chosen.
+	// Config overrides are restored after startup, just before the command.
+	env := mergedEnvironment(base, nil)
+	// Keep override values out of command-line arguments while restoring them
+	// after shell startup. The temporary names are removed before the command.
+	used := map[string]bool{}
+	for _, entry := range env {
+		if k, _, ok := strings.Cut(entry, "="); ok {
+			used[k] = true
+		}
+	}
+	for _, entry := range p.Environment {
+		if k, _, ok := strings.Cut(entry, "="); ok {
+			used[k] = true
+		}
+	}
+	var overrides []shellOverride
+	for i, entry := range p.Environment {
+		key, value, ok := strings.Cut(entry, "=")
+		if !ok || !validEnvironmentKey(key) {
+			continue
+		}
+		variable := fmt.Sprintf("PCX_INTERNAL_%s_%d", strings.ToUpper(hash([]byte(specPath))), i)
+		for used[variable] {
+			variable += "_"
+		}
+		used[variable] = true
+		env = append(env, variable+"="+value)
+		overrides = append(overrides, shellOverride{key: key, variable: variable})
+	}
 	var lockPath string
 	if !p.alternative {
 		lockPath, err = commandLockPath(p.commandIdentity())
@@ -124,7 +155,37 @@ func (s *Session) launch(w Window, p *Proc) error {
 			return err
 		}
 	}
-	spec := runSpec{Command: shellCmd(p, shell, ""), Dir: p.WorkingDir, Env: env, StatePath: w.StatePath, LogPath: w.LogPath, LockPath: lockPath}
+	readyDir := ""
+	if u := invokeUser(); u != nil && u.Uid != strconv.Itoa(os.Geteuid()) {
+		readyDir = "/tmp"
+	}
+	readyFile, err := os.CreateTemp(readyDir, "pcx-ready-*")
+	if err != nil {
+		return err
+	}
+	readyPath := readyFile.Name()
+	handedOff := false
+	defer func() {
+		if !handedOff {
+			_ = os.Remove(readyPath)
+		}
+	}()
+	if u := invokeUser(); u != nil && u.Uid != strconv.Itoa(os.Geteuid()) {
+		uid, uidErr := strconv.Atoi(u.Uid)
+		gid, gidErr := strconv.Atoi(u.Gid)
+		if uidErr != nil || gidErr != nil {
+			readyFile.Close()
+			return fmt.Errorf("invalid invoking user IDs")
+		}
+		if err := readyFile.Chown(uid, gid); err != nil {
+			readyFile.Close()
+			return err
+		}
+	}
+	if err := readyFile.Close(); err != nil {
+		return err
+	}
+	spec := runSpec{Command: shellCmd(p, shell, "", readyPath, overrides), Dir: p.WorkingDir, Env: env, StatePath: w.StatePath, LogPath: w.LogPath, LockPath: lockPath, ReadyPath: readyPath}
 	if err := writeJSON(specPath, spec); err != nil {
 		return err
 	}
@@ -154,6 +215,7 @@ func (s *Session) launch(w Window, p *Proc) error {
 	for i := 0; i < 250; i++ {
 		var state runState
 		if readJSON(w.StatePath, &state) == nil && state.PID > 0 {
+			handedOff = true
 			return nil
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -191,6 +253,9 @@ func runManaged(path string) int {
 		return 1
 	}
 	_ = os.Remove(path) // The launch environment can contain secrets.
+	if spec.ReadyPath != "" {
+		defer os.Remove(spec.ReadyPath)
+	}
 	c := exec.Command("/bin/sh", "-c", spec.Command)
 	c.Dir = spec.Dir
 	c.Env = spec.Env
@@ -212,7 +277,7 @@ func runManaged(path string) int {
 	defer terminal.Close()
 	copied := make(chan struct{})
 	go func() { _, _ = io.Copy(log, terminal); close(copied) }()
-	state := runState{PID: c.Process.Pid, ExitCode: -1}
+	state := runState{PID: c.Process.Pid, RunnerPID: os.Getpid(), ExitCode: -1}
 	if spec.LockPath != "" {
 		if err := os.MkdirAll(filepath.Dir(spec.LockPath), 0o700); err != nil {
 			signalTree(state.PID, syscall.SIGKILL)
@@ -244,6 +309,14 @@ func runManaged(path string) int {
 	for {
 		select {
 		case sig := <-signals:
+			// An interactive shell may ignore TERM while loading its rc. No
+			// configured command has started until the ready marker exists.
+			if spec.ReadyPath != "" {
+				if info, err := os.Stat(spec.ReadyPath); err != nil || info.Size() == 0 {
+					signalTree(state.PID, syscall.SIGKILL)
+					continue
+				}
+			}
 			signalTree(state.PID, sig.(syscall.Signal))
 		case <-done:
 			select {

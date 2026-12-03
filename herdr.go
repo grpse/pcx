@@ -275,6 +275,20 @@ func signalTree(pid int, sig syscall.Signal) {
 		_ = syscall.Kill(kid, sig)
 	}
 }
+
+// Signal the runner for graceful stops so it can cancel an interactive shell
+// that is still loading its rc file. Legacy and external runs use the PID tree.
+func signalManaged(w Window, sig syscall.Signal) {
+	if sig == syscall.SIGTERM && w.RunnerPID > 1 {
+		if p, ok := psTable().Procs[w.PID]; ok && p.PPID == w.RunnerPID {
+			if syscall.Kill(w.RunnerPID, sig) == nil {
+				return
+			}
+		}
+	}
+	signalTree(w.PID, sig)
+}
+
 func (s *Session) stop(name string, sig syscall.Signal) string {
 	if err := s.adopt(); err != nil {
 		return name + ": " + err.Error()
@@ -299,7 +313,7 @@ func (s *Session) stop(name string, sig syscall.Signal) string {
 		}
 		return fmt.Sprintf("%s: sent %v", name, syscall.SIGKILL)
 	}
-	signalTree(w.PID, sig)
+	signalManaged(w, sig)
 	return fmt.Sprintf("%s: sent %v", name, sig)
 }
 func (s *Session) restart(name string) string {

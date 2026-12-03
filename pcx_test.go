@@ -85,7 +85,7 @@ func TestShellCommandUsesSelectedShellSyntax(t *testing.T) {
 	posix := shellCommand(&Proc{Command: "echo 'hello'", Availability: struct {
 		Restart string `yaml:"restart"`
 	}{Restart: "on_failure"}}, "/bin/zsh", "/custom/bin:/usr/bin")
-	if !strings.HasPrefix(posix, "exec '/bin/zsh' -c ") ||
+	if !strings.HasPrefix(posix, "exec '/bin/zsh' -i -c ") ||
 		!strings.Contains(posix, "/custom/bin:/usr/bin") ||
 		!strings.Contains(posix, "until ( echo") {
 		t.Fatalf("zsh command did not use POSIX shell environment: %q", posix)
@@ -94,7 +94,7 @@ func TestShellCommandUsesSelectedShellSyntax(t *testing.T) {
 	fish := shellCommand(&Proc{Command: "echo 'hello'", Availability: struct {
 		Restart string `yaml:"restart"`
 	}{Restart: "on_failure"}}, "/opt/homebrew/bin/fish", "/custom/bin:/usr/bin")
-	if !strings.HasPrefix(fish, "exec '/opt/homebrew/bin/fish' -c ") ||
+	if !strings.HasPrefix(fish, "exec '/opt/homebrew/bin/fish' -i -c ") ||
 		!strings.Contains(fish, "set -gx PATH") ||
 		!strings.Contains(fish, "while not") ||
 		!strings.Contains(fish, "/opt/homebrew/bin/fish") {

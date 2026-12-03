@@ -187,7 +187,26 @@ func (s *Session) peekClose() {
 func (s *Session) headerFile() string {
 	return filepath.Join(os.TempDir(), fmt.Sprintf("pcx-header-%s-%d", sanitize(s.cfg.Name), os.Getpid()))
 }
-func (s *Session) writeHeader(lines []string) {
+func (s *Session) focusShell(focus string) string {
+	if id, ok := strings.CutPrefix(focus, "@"); ok {
+		record, alt, err := s.findAlternative(id)
+		if err == nil {
+			if alt.Shell != "" {
+				return alt.Shell
+			}
+			if record.Shell != "" {
+				return record.Shell
+			}
+		}
+	}
+	if record, err := s.record(); err == nil && record.Shell != "" {
+		return record.Shell
+	}
+	return s.launchShell()
+}
+
+func (s *Session) writeHeader(lines []string, focus string) {
+	lines = append(append([]string{}, lines...), "shell: "+s.focusShell(focus))
 	body := strings.Join(lines, "\n")
 	if body != "" {
 		body += "\n"
@@ -202,7 +221,7 @@ func (s *Session) showCommands(focus string) error {
 	if len(lines) == 0 {
 		return fmt.Errorf("no executed commands")
 	}
-	s.writeHeader(lines)
+	s.writeHeader(lines, focus)
 	if s.paneExists(s.cmdPane) {
 		return nil
 	}
@@ -232,7 +251,7 @@ func (s *Session) refreshCommands(focus string) {
 		s.cmdPane = ""
 		return
 	}
-	s.writeHeader(s.executedCommands(focus))
+	s.writeHeader(s.executedCommands(focus), focus)
 }
 
 func (s *Session) toggleDebug() (bool, error) {

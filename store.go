@@ -209,7 +209,7 @@ func (s *Session) adopt() error {
 func windowState(w Window) Window {
 	var state runState
 	if readJSON(w.StatePath, &state) == nil {
-		w.PID, w.Dead, w.ExitCode, w.Signal = state.PID, state.Dead, state.ExitCode, state.Signal
+		w.PID, w.RunnerPID, w.Dead, w.ExitCode, w.Signal = state.PID, state.RunnerPID, state.Dead, state.ExitCode, state.Signal
 		if !w.Dead && (w.PID <= 1 || syscall.Kill(w.PID, 0) != nil) {
 			w.Dead = true
 		}

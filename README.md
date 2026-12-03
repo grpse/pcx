@@ -229,9 +229,12 @@ See `examples/` for a full catalog and a demo you can run.
   Launch specifications are removed after the runner reads them.
 - pcx detects the invoking shell from its parent process chain (Bash, Zsh, Fish,
   Sh, Dash, Ash, or Ksh), with `$SHELL` and `/bin/sh` as fallbacks. The chosen
-  shell is saved for scheduled starts and alternative-instance restarts. pcx
-  invokes it without rerunning login profiles, preserving the inherited `PATH`
-  and other exported values. `sudo pcx` still runs commands as `$SUDO_USER`.
+  shell is saved for scheduled starts and alternative-instance restarts. Each
+  run starts that shell interactively to load its normal rc file (such as
+  `.bashrc`, `.zshrc`, or fish's `config.fish`) before the command. The rc file
+  can change inherited values; configured `environment` entries are applied
+  again after startup. The TUI and command pane show the selected shell.
+  `sudo pcx` still runs commands as `$SUDO_USER`.
 - Stop signals the managed process and its descendants. Restart sends TERM,
   waits briefly, and uses KILL if needed before launching the replacement.
 - Restart policies use the selected shell's own loop syntax inside the runner,

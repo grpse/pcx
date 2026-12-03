@@ -154,6 +154,7 @@ type Window struct {
 	StatePath string
 	Name      string
 	PID       int
+	RunnerPID int
 	Dead      bool
 	ExitCode  int    // -1 when unknown
 	Signal    string // signal name that killed the process ("term"), empty when none
@@ -165,6 +166,7 @@ type Snapshot struct {
 	Windows      map[string]Window
 	Table        Table
 	Peeking      bool
+	Shell        string
 	Alternatives map[string][]Alternative
 }
 
@@ -181,6 +183,13 @@ func (s *Session) snapshot() Snapshot {
 	wins := s.windowsWith(table)
 	alternatives := map[string][]Alternative{}
 	records, _ := processSessions()
+	shell := s.launchShell()
+	for _, record := range records {
+		if record.Name == s.cfg.Name && record.Shell != "" {
+			shell = record.Shell
+			break
+		}
+	}
 	byGroup := map[string][]Alternative{}
 	for _, name := range s.cfg.names() {
 		group := s.cfg.Processes[name].commandIdentity()
@@ -199,6 +208,7 @@ func (s *Session) snapshot() Snapshot {
 		Alternatives: alternatives,
 		Table:        table,
 		Peeking:      s.peeking(),
+		Shell:        shell,
 	}
 }
 
@@ -422,14 +432,18 @@ func (s *Session) launchShell() string {
 
 // shellCmd applies the restart policy without a supervisor: the loop lives
 // inside the detached runner, so it keeps working when nothing is attached.
-func shellCmd(p *Proc, shell, path string) string {
-	return asCurrentUser(shellCommand(p, shell, path))
+func shellCmd(p *Proc, shell, path, readyPath string, overrides []shellOverride) string {
+	return asCurrentUser(shellCommandReady(p, shell, path, readyPath, overrides))
 }
 
 func shellCommand(p *Proc, shell, path string) string {
+	return shellCommandReady(p, shell, path, "", nil)
+}
+
+func shellCommandReady(p *Proc, shell, path, readyPath string, overrides []shellOverride) string {
 	var script string
 	if filepath.Base(shell) == "fish" {
-		run := shellQuote(shell) + " -c " + shellQuote(p.Command)
+		run := fishQuote(shell) + " -i -c " + fishQuote(withEnvironmentOverrides(p.Command, shell, overrides, false))
 		switch p.Availability.Restart {
 		case "always":
 			script = fmt.Sprintf("while true; %s; sleep 1; end", run)
@@ -449,10 +463,55 @@ func shellCommand(p *Proc, shell, path string) string {
 			script = p.Command
 		}
 	}
-	// Run in the selected shell without rerunning login profiles, preserving
-	// the invoking process's exported environment.
+	// Interactive startup loads the shell's rc; apply config overrides after it.
+	if readyPath != "" {
+		quote := shellQuote
+		marker := "command printf"
+		switch filepath.Base(shell) {
+		case "fish":
+			quote = fishQuote
+			marker = "builtin printf"
+		case "bash", "zsh":
+			marker = "builtin printf"
+		}
+		script = marker + " x > " + quote(readyPath) + "; " + script
+	}
+	keepOverrides := filepath.Base(shell) == "fish" && (p.Availability.Restart == "always" || p.Availability.Restart == "on_failure" || p.Availability.Restart == "on-failure")
+	script = withEnvironmentOverrides(script, shell, overrides, keepOverrides)
 	script = withUserPath(script, shell, path)
-	return "exec " + shellQuote(shell) + " -c " + shellQuote(script)
+	return "exec " + shellQuote(shell) + " -i -c " + shellQuote(script)
+}
+
+type shellOverride struct{ key, variable string }
+
+func validEnvironmentKey(key string) bool {
+	if key == "" {
+		return false
+	}
+	for i, r := range key {
+		if !(r == '_' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || i > 0 && r >= '0' && r <= '9') {
+			return false
+		}
+	}
+	return true
+}
+
+func withEnvironmentOverrides(command, shell string, overrides []shellOverride, keep bool) string {
+	var prefix strings.Builder
+	for _, override := range overrides {
+		if filepath.Base(shell) == "fish" {
+			prefix.WriteString("set -gx " + override.key + " \"$" + override.variable + "\"; ")
+			if !keep {
+				prefix.WriteString("set -e " + override.variable + "; ")
+			}
+		} else {
+			prefix.WriteString("export " + override.key + "=\"$" + override.variable + "\"; ")
+			if !keep {
+				prefix.WriteString("unset " + override.variable + "; ")
+			}
+		}
+	}
+	return prefix.String() + command
 }
 
 func withUserPath(cmd, shell, path string) string {
@@ -462,7 +521,7 @@ func withUserPath(cmd, shell, path string) string {
 	if filepath.Base(shell) == "fish" {
 		dirs := strings.Split(path, ":")
 		for i, dir := range dirs {
-			dirs[i] = shellQuote(dir)
+			dirs[i] = fishQuote(dir)
 		}
 		return "set -gx PATH " + strings.Join(dirs, " ") + "; " + cmd
 	}
@@ -588,6 +647,10 @@ func supportedShell(argv []string) string {
 		return ""
 	}
 	return path
+}
+
+func fishQuote(s string) string {
+	return "'" + strings.NewReplacer("\\", "\\\\", "'", "\\'").Replace(s) + "'"
 }
 
 func shellQuote(s string) string {

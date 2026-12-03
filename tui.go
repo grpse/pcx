@@ -36,6 +36,7 @@ type refreshMsg struct {
 	table        Table
 	peek         bool // the peek pane can be closed from Herdr, not just with 'l'
 	alternatives map[string][]Alternative
+	shell        string
 }
 
 type tickMsg time.Time
@@ -66,6 +67,7 @@ type commandEdit struct {
 
 type model struct {
 	cfg          *Config
+	shell        string
 	sess         *Session
 	wins         map[string]Window
 	table        Table
@@ -86,7 +88,7 @@ type model struct {
 }
 
 func newModel(cfg *Config, s *Session) model {
-	m := model{cfg: cfg, sess: s, expanded: map[string]bool{}, height: 24, width: 100,
+	m := model{cfg: cfg, sess: s, shell: s.launchShell(), expanded: map[string]bool{}, height: 24, width: 100,
 		wins: map[string]Window{}, table: Table{Procs: map[int]PS{}, Kids: map[int][]int{}}}
 	ns, _ := cfg.Namespaces()
 	for _, n := range ns { // namespaces open, process trees collapsed
@@ -98,7 +100,7 @@ func newModel(cfg *Config, s *Session) model {
 func refresh(s *Session) tea.Cmd {
 	return func() tea.Msg {
 		snapshot := s.Snapshot()
-		return refreshMsg{wins: snapshot.Windows, table: snapshot.Table, peek: snapshot.Peeking, alternatives: snapshot.Alternatives}
+		return refreshMsg{wins: snapshot.Windows, table: snapshot.Table, peek: snapshot.Peeking, alternatives: snapshot.Alternatives, shell: snapshot.Shell}
 	}
 }
 
@@ -115,7 +117,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tickMsg:
 		return m, tea.Batch(refresh(m.sess), tick())
 	case refreshMsg:
-		m.wins, m.table, m.peek, m.alternatives = msg.wins, msg.table, msg.peek, msg.alternatives
+		m.wins, m.table, m.peek, m.alternatives, m.shell = msg.wins, msg.table, msg.peek, msg.alternatives, msg.shell
 		if !m.peek {
 			m.showCmds = false
 		}
@@ -126,7 +128,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case actionDoneMsg:
 		m.running = false
 		m.status = msg.status
-		m.wins, m.table, m.peek, m.alternatives = msg.refresh.wins, msg.refresh.table, msg.refresh.peek, msg.refresh.alternatives
+		m.wins, m.table, m.peek, m.alternatives, m.shell = msg.refresh.wins, msg.refresh.table, msg.refresh.peek, msg.refresh.alternatives, msg.refresh.shell
 		if !m.peek {
 			m.showCmds = false
 		}
@@ -449,6 +451,7 @@ func (m model) startNext() (tea.Model, tea.Cmd) {
 				table:        snapshot.Table,
 				peek:         snapshot.Peeking,
 				alternatives: snapshot.Alternatives,
+				shell:        snapshot.Shell,
 			},
 		}
 	}
@@ -649,7 +652,7 @@ func (m *model) procLine(p *Proc) string {
 
 func (m model) View() string {
 	head := bold.Render(" pcx ") + dim.Render(filepath.Base(m.cfg.Path)+" · session "+m.cfg.Name) + "\n"
-	body := m.height - 4
+	body := m.height - 5
 	if body < 3 {
 		body = 3
 	}
@@ -672,6 +675,20 @@ func (m model) View() string {
 		b.WriteString("\n")
 	}
 	b.WriteString(helpS.Render(" a alternative · z remove · s start · x stop · X kill · r restart · l peek · o output · M commands · D debug · H/L scroll cmd · u/d all · space expand · q quit") + "\n")
+	shell := m.shell
+	if id, ok := strings.CutPrefix(m.row().proc, "@"); ok {
+		for _, alternatives := range m.alternatives {
+			for _, alt := range alternatives {
+				if alt.ID == id && alt.Shell != "" {
+					shell = alt.Shell
+				}
+			}
+		}
+	}
+	if shell == "" {
+		shell = "unknown"
+	}
+	b.WriteString(helpS.Render(" shell: "+shell) + "\n")
 	switch {
 	case m.editing != nil:
 		e := m.editing

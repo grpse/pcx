@@ -158,3 +158,44 @@ reached the 20% investigation threshold.
 | Decorate: 100 markers outside page | 20.41 | 20.37 | 0 | 0 |
 | Decorate: 10,000 markers outside page | 34.61 | 35.57 | 0 | 0 |
 | Decorate: 1,000 markers in page | 32,888 | 33,784 | 59,760 | 12 |
+
+## Interactive shell startup and shell indicator: 2026-12-03, Linux amd64
+
+Measured before and after on the same Intel Core i5-7200U @ 2.50 GHz host,
+Linux 6.18.36-amd64-desktop-rolling, Go 1.27.3, with `-cpu=1`,
+`-benchtime=500ms`, and `-count=3`. Raw samples: [before](results/2026-12-03-linux-amd64-shell-rc-before.txt)
+and [after](results/2026-12-03-linux-amd64-shell-rc-after.txt). These are
+microbenchmarks, not terminal latency or resident-memory measurements. Values
+are medians; allocations were unchanged and no latency change reached the 20%
+investigation threshold.
+
+| Benchmark | Before ns/op | After ns/op | B/op | allocs/op |
+| --- | ---: | ---: | ---: | ---: |
+| Render | 70,771 | 70,624 | 21,024 | 208 |
+| Open | 62,256 | 60,536 | 27,249 | 164 |
+| Switch | 53,685 | 54,041 | 24,313 | 167 |
+| Clear | 54,831 | 54,468 | 35,376 | 164 |
+| Enter | 52,282 | 53,436 | 30,512 | 163 |
+| Repeated clear | 53,032 | 55,260 | 35,360 | 163 |
+| Decorate: 0 markers outside page | 9.628 | 9.855 | 0 | 0 |
+| Decorate: 100 markers outside page | 20.83 | 20.95 | 0 | 0 |
+| Decorate: 10,000 markers outside page | 34.45 | 35.05 | 0 | 0 |
+| Decorate: 1,000 markers in page | 34,379 | 32,797 | 59,760 | 12 |
+
+A final repeat after the runner shutdown and environment-override changes used
+the same fixture and settings; its [raw samples](results/2026-12-03-linux-amd64-shell-rc-after-final.txt)
+are reported below against the same baseline. Allocation counts were unchanged,
+and no median latency change reached the investigation threshold.
+
+| Benchmark | Baseline ns/op | Final ns/op | B/op | allocs/op |
+| --- | ---: | ---: | ---: | ---: |
+| Render | 70,771 | 70,619 | 21,024 | 208 |
+| Open | 62,256 | 59,949 | 27,249 | 164 |
+| Switch | 53,685 | 52,556 | 24,313 | 167 |
+| Clear | 54,831 | 51,060 | 35,376 | 164 |
+| Enter | 52,282 | 52,051 | 30,512 | 163 |
+| Repeated clear | 53,032 | 51,535 | 35,360 | 163 |
+| Decorate: 0 markers outside page | 9.628 | 9.466 | 0 | 0 |
+| Decorate: 100 markers outside page | 20.83 | 19.69 | 0 | 0 |
+| Decorate: 10,000 markers outside page | 34.45 | 35.00 | 0 | 0 |
+| Decorate: 1,000 markers in page | 34,379 | 35,003 | 59,760 | 12 |

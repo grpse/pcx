@@ -60,6 +60,9 @@ func alternativesFromRecords(group string, records []processSession) []Alternati
 				continue
 			}
 			alt.Session = record.Name
+			if alt.Shell == "" {
+				alt.Shell = record.Shell
+			}
 			alt.Window = windowState(record.Runs[id])
 			out = append(out, alt)
 		}
@@ -174,7 +177,7 @@ func (s *Session) alternativeAction(id, action string) (Alternative, error) {
 		if action == "kill" {
 			sig = syscall.SIGKILL
 		}
-		signalTree(w.PID, sig)
+		signalManaged(w, sig)
 	}
 	if action != "restart" && action != "remove" {
 		return alt, nil

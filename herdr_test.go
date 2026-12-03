@@ -193,6 +193,7 @@ func TestHerdrConcurrentClientsStartOneCopy(t *testing.T) {
 }
 
 func TestHerdrPreviewAndDebugDoNotStopProcesses(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	cfg := herdrTestConfig(t, `processes:
   worker:
     command: '/bin/sh live.sh'
@@ -531,7 +532,7 @@ func TestHerdrPeekAlternativeFromAnotherSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(viewer.headerFile())
-	if err != nil || !strings.Contains(string(data), "sleep 200") {
+	if err != nil || !strings.Contains(string(data), "sleep 200") || !strings.Contains(string(data), "shell: "+alt.Shell) {
 		t.Fatalf("alternative command pane: %q %v", data, err)
 	}
 }
