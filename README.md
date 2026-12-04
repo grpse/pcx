@@ -82,8 +82,9 @@ found by walking up from the working directory.
 On a namespace header, `s`/`x`/`r` apply to every process in it.
 
 Each process row shows status and the CPU and memory of the **whole tree** it
-spawned. Expand it to see the command lines (the tail of each argv, `H`/`L` to
-scroll), children, their own subtrees, and their pids.
+spawned. Expand it to see its resolved working directory; expand that row to
+see the command lines (the tail of each argv, `H`/`L` to scroll), children,
+their own subtrees, and their pids. The working directory starts collapsed.
 
 ## One process session per config
 

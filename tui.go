@@ -545,7 +545,14 @@ func (m *model) build() {
 			})
 			if hasTree && m.expanded[key] {
 				if live && !w.Dead {
-					m.addNode(w.PID, 2, p.Name)
+					dirKey := "workdir:" + p.Name
+					m.rows = append(m.rows, row{
+						key: dirKey, proc: p.Name,
+						text: "    " + arrow(m.expanded[dirKey]) + " " + dim.Render(p.WorkingDir),
+					})
+					if m.expanded[dirKey] {
+						m.addNode(w.PID, 3, p.Name)
+					}
 				}
 				for _, alt := range m.alternatives[p.Name] {
 					key := "instance:" + alt.ID
