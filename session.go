@@ -413,15 +413,20 @@ func shellCommand(p *Proc, shell, path string) string {
 			script = p.Command
 		}
 	}
-	// Start the same kind of login/interactive shell that invoked pcx. PATH is
-	// re-exported inside it so profile setup such as path_helper cannot put
-	// /usr/bin ahead of the account's own bins.
-	script = withUserPath(script, shell, path)
+	// Preserve the caller's toolchain ahead of system paths added by macOS
+	// path_helper, but keep directories added in the process's working directory.
+	script = withUserPath(script, shell, path, p.Environment)
 	return "exec " + shellQuote(shell) + " -l -c " + shellQuote(script)
 }
 
-func withUserPath(cmd, shell, path string) string {
-	if path == "" {
+func withUserPath(cmd, shell, path string, env []string) string {
+	override := false
+	for _, entry := range env {
+		if value, ok := strings.CutPrefix(entry, "PATH="); ok {
+			path, override = value, true
+		}
+	}
+	if path == "" && !override {
 		return cmd
 	}
 	if filepath.Base(shell) == "fish" {
@@ -429,9 +434,16 @@ func withUserPath(cmd, shell, path string) string {
 		for i, dir := range dirs {
 			dirs[i] = shellQuote(dir)
 		}
+		if !override {
+			dirs = append(dirs, "$PATH")
+		}
 		return "set -gx PATH " + strings.Join(dirs, " ") + "; " + cmd
 	}
-	return "export PATH=" + shellQuote(path) + "; " + cmd
+	value := shellQuote(path)
+	if !override {
+		value += `"${PATH:+:$PATH}"`
+	}
+	return "export PATH=" + value + "; " + cmd
 }
 
 func resolvedUserPath() string {
@@ -442,11 +454,7 @@ func resolvedUserPath() string {
 	if home == "" {
 		home, _ = os.UserHomeDir()
 	}
-	current := os.Getenv("PATH")
-	if sh := userShellPath(); sh != "" {
-		current = sh + ":" + current
-	}
-	return userPath(home, current)
+	return userPath(home, os.Getenv("PATH"))
 }
 
 // userPath puts the account's own bin dirs in front of PATH so a command
@@ -484,29 +492,6 @@ func userBinDirs(home string) []string {
 		filepath.Join(home, ".local", "bin"),
 		filepath.Join(home, "bin"),
 	}
-}
-
-func userShellPath() string {
-	shell := executionShell()
-	printPath := `printf '\n__PCX_PATH__%s\n' "$PATH"`
-	if filepath.Base(shell) == "fish" {
-		printPath = `printf '\n__PCX_PATH__%s\n' (string join : $PATH)`
-	}
-	out, err := exec.Command(shell, "-l", "-c", printPath).Output()
-	if err != nil {
-		return ""
-	}
-	const marker = "__PCX_PATH__"
-	text := string(out)
-	at := strings.LastIndex(text, marker)
-	if at < 0 {
-		return ""
-	}
-	path := text[at+len(marker):]
-	if end := strings.IndexByte(path, '\n'); end >= 0 {
-		path = path[:end]
-	}
-	return strings.TrimSpace(path)
 }
 
 // executionShell finds the shell that launched pcx rather than assuming that

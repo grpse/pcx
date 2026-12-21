@@ -253,8 +253,11 @@ See `examples/` for a full catalog and a demo you can run.
 - pcx detects the invoking shell from its parent process chain (Bash, Zsh, Fish,
   Sh, Dash, Ash, or Ksh), then runs commands in that shell's login environment;
   `$SHELL` and `/bin/sh` are fallbacks. `sudo pcx` still runs commands as
-  `$SUDO_USER`. `PATH` is the selected shell's `PATH` with `~/.local/bin` and
-  `~/bin` first, so user-space commands win over `/usr/bin`.
+  `$SUDO_USER`. pcx searches `~/.local/bin` and `~/bin` first, then the
+  invoking environment's `PATH`, then the login shell's `PATH` from the
+  process working directory. This keeps tools selected in your terminal
+  available and lets project startup scripts add directories. An explicit
+  `PATH` in the process's YAML `environment` replaces this search path.
 - Stop signals the managed process and its descendants. Restart sends TERM,
   waits briefly, and uses KILL if needed before launching the replacement.
 - Restart policies use the selected shell's own loop syntax inside the runner,

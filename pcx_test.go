@@ -718,3 +718,49 @@ func TestCommandHashLock(t *testing.T) {
 		}
 	}
 }
+
+func TestProcessPathAfterBashStartup(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("requires bash")
+	}
+	project := t.TempDir()
+	writeNode := func(name string) string {
+		t.Helper()
+		dir := filepath.Join(project, name)
+		if err := os.Mkdir(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "node"), []byte("#!/bin/sh\necho "+shellQuote(name)+"\n"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	writeNode("project bin")
+	caller := writeNode("caller")
+	override := writeNode("yaml's bin")
+	startup := filepath.Join(project, "bash-env")
+	if err := os.WriteFile(startup, []byte(`export PATH="$PWD/project bin"`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BASH_ENV", startup)
+	for _, tc := range []struct {
+		name, path string
+		env        []string
+		want       string
+	}{
+		{"project path survives", "/missing", nil, "project bin"},
+		{"caller takes priority", caller, nil, "caller"},
+		{"last YAML override wins", caller, []string{"PATH=/missing", "PATH=" + override}, "yaml's bin"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &Proc{Command: "node", Environment: tc.env}
+			cmd := exec.Command("/bin/sh", "-c", shellCommand(p, bash, tc.path))
+			cmd.Dir = project
+			out, err := cmd.Output()
+			if err != nil || strings.TrimSpace(string(out)) != tc.want {
+				t.Fatalf("node returned %q, %v; want %q", out, err, tc.want)
+			}
+		})
+	}
+}
