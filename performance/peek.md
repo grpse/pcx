@@ -111,3 +111,29 @@ No latency median moved by the 20% investigation threshold.
 | Decorate: 100 markers outside page | 22.00 | 21.03 | 0 | 0 |
 | Decorate: 10,000 markers outside page | 36.26 | 36.44 | 0 | 0 |
 | Decorate: 1,000 markers in page | 33,548 | 35,276 | 59,760 | 12 |
+
+## 2026-12-21 — Rex quit with peek open
+
+Compared 5fb171a with the Rex shutdown change on Linux amd64, AMD EPYC
+9V74, Go 1.24.6, using the command and fixtures above. The first run
+overlapped interactive checks and cross-compilation, so the table uses
+a second pair of runs with those tasks stopped. Raw results for both
+pairs are in `results/2026-12-21-linux-amd64-rex-quit-*.txt`.
+These microbenchmarks exclude pane closure and terminal resizing.
+
+| Benchmark | Before ns/op | After ns/op | B/op before → after | allocs/op before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Render | 44,752 | 45,747 | 21,024 → 21,024 | 208 → 208 |
+| Open | 30,788 | 25,483 | 27,528 → 27,528 | 169 → 169 |
+| Switch | 26,408 | 24,398 | 24,591 → 24,592 | 171 → 172 |
+| Clear | 31,468 | 25,199 | 35,376 → 35,376 | 164 → 164 |
+| Enter | 25,584 | 24,486 | 30,512 → 30,512 | 163 → 163 |
+| RepeatedClear | 25,982 | 25,820 | 35,360 → 35,360 | 163 → 163 |
+| DecorateMarkers/markers_0 | 11.03 | 10.84 | 0 → 0 | 0 → 0 |
+| DecorateMarkers/markers_100 | 14.06 | 14.36 | 0 → 0 | 0 → 0 |
+| DecorateMarkers/markers_10000 | 25.13 | 24.4 | 0 → 0 | 0 → 0 |
+| DecorateDenseMarkers | 23,087 | 24,953 | 59,760 → 59,760 | 12 → 12 |
+
+The initial slowdown in marker decoration did not persist. All three
+off-page marker cases remained allocation-free. Switch varied by one
+allocation in the repeat and was unchanged in the initial comparison.

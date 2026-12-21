@@ -4,6 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/creack/pty"
 )
 
 func TestRexViews(t *testing.T) {
@@ -49,5 +52,61 @@ echo '{"block_ids":["block:output"]}'
 	s.closePane("block:output")
 	if _, err := os.Stat(closed); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRexQuitWaitsForPeekResize(t *testing.T) {
+	master, tty, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer master.Close()
+	defer tty.Close()
+	resize := func(cols uint16) {
+		t.Helper()
+		if err := pty.Setsize(master, &pty.Winsize{Cols: cols, Rows: 24}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resize(40)
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "closed")
+	t.Setenv("CLOSE_MARKER", marker)
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	t.Setenv("PCX_MULTIPLEXER", "rex")
+	stub := `#!/bin/sh
+case "$*" in
+ "block inspect block:peek") exit 0 ;;
+ "block close block:peek") touch "$CLOSE_MARKER" ;;
+ *) exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "rex"), []byte(stub), 0755); err != nil {
+		t.Fatal(err)
+	}
+	s := NewSession(&Config{Name: "rex-quit", Dir: dir})
+	s.peekPane = "block:peek"
+	done := make(chan struct{})
+	go func() { s.closeTUIViews(tty.Fd()); close(done) }()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if _, err := os.Stat(marker); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("peek wasn't closed")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	select {
+	case <-done:
+		t.Fatal("returned to shell before Rex resized the terminal")
+	case <-time.After(30 * time.Millisecond):
+	}
+	resize(80)
+	select {
+	case <-done:
+	case <-time.After(150 * time.Millisecond):
+		t.Fatal("did not detect expanded terminal")
 	}
 }

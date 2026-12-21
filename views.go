@@ -188,6 +188,26 @@ func (s *Session) peek(name string) error {
 	s.peekPane, s.peekFile = id, path
 	return nil
 }
+
+// Use the manager's pane IDs at shutdown. A pending refresh can leave the
+// TUI's cached peek flag out of date when the user presses l then q.
+func (s *Session) closeTUIViews(fd uintptr) {
+	wait, _ := sessionCall(s, func() func() {
+		var afterClose func()
+		if s.multiplexer == "rex" && s.peekPane != "" {
+			afterClose = rexExpansionWaiter(fd)
+		}
+		if s.peekPane != "" {
+			s.peekClose()
+		}
+		s.debugClose()
+		return afterClose
+	})
+	if wait != nil {
+		wait()
+	}
+}
+
 func (s *Session) peekClose() {
 	s.hideCommands()
 	if s.paneExists(s.peekPane) {

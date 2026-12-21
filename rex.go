@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/charmbracelet/x/term"
 )
 
 func rexOutput(args ...string) ([]byte, error) {
@@ -45,4 +47,24 @@ func rexCreate(cwd, command string, args ...string) (string, error) {
 		return "", fmt.Errorf("rex %s returned no block ID", args[0])
 	}
 	return result.BlockIDs[0], nil
+}
+
+// Rex can acknowledge block close before its client updates the PTY. Keep
+// pcx in the foreground for the resize so SIGWINCH doesn't race Bash's
+// wait for pcx. A headless or rearranged layout may never change width.
+func rexExpansionWaiter(fd uintptr) func() {
+	width, _, err := term.GetSize(fd)
+	return func() {
+		if err != nil || width <= 0 {
+			return
+		}
+		deadline := time.Now().Add(250 * time.Millisecond)
+		for time.Now().Before(deadline) {
+			current, _, err := term.GetSize(fd)
+			if err != nil || current > width {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
 }

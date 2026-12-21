@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -144,12 +145,8 @@ func (m model) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	switch msg.String() {
 	case "q", "ctrl+c":
-		sess, closePeek := m.sess, m.peek
 		cleanup := func() tea.Msg {
-			if closePeek {
-				sess.PeekClose()
-			}
-			sess.DebugClose()
+			m.sess.closeTUIViews(os.Stdout.Fd())
 			return nil
 		}
 		return m, tea.Sequence(cleanup, tea.Quit)

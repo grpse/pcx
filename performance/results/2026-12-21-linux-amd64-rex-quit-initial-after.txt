@@ -1,0 +1,36 @@
+goos: linux
+goarch: amd64
+pkg: github.com/gilbertoribeiro/process-compose-x
+cpu: AMD EPYC 9V74 80-Core Processor
+BenchmarkLogViewRender               	   10000	     50046 ns/op	   21024 B/op	     208 allocs/op
+BenchmarkLogViewRender               	   10000	     53025 ns/op	   21024 B/op	     208 allocs/op
+BenchmarkLogViewRender               	   12898	     45796 ns/op	   21024 B/op	     208 allocs/op
+BenchmarkLogViewOpen                 	   17212	     29371 ns/op	   27528 B/op	     169 allocs/op
+BenchmarkLogViewOpen                 	   19557	     29053 ns/op	   27528 B/op	     169 allocs/op
+BenchmarkLogViewOpen                 	   18438	     28453 ns/op	   27528 B/op	     169 allocs/op
+BenchmarkLogViewSwitch               	   18930	     27934 ns/op	   24592 B/op	     172 allocs/op
+BenchmarkLogViewSwitch               	   18885	     27517 ns/op	   24591 B/op	     171 allocs/op
+BenchmarkLogViewSwitch               	   21896	     27811 ns/op	   24592 B/op	     172 allocs/op
+BenchmarkLogViewClear                	   18926	     31700 ns/op	   35376 B/op	     164 allocs/op
+BenchmarkLogViewClear                	   18933	     32040 ns/op	   35376 B/op	     164 allocs/op
+BenchmarkLogViewClear                	   21924	     25521 ns/op	   35376 B/op	     164 allocs/op
+BenchmarkLogViewEnter                	   22952	     28130 ns/op	   30512 B/op	     163 allocs/op
+BenchmarkLogViewEnter                	   21925	     26714 ns/op	   30512 B/op	     163 allocs/op
+BenchmarkLogViewEnter                	   22100	     28147 ns/op	   30512 B/op	     163 allocs/op
+BenchmarkLogViewRepeatedClear        	   19195	     26406 ns/op	   35360 B/op	     163 allocs/op
+BenchmarkLogViewRepeatedClear        	   19610	     26459 ns/op	   35360 B/op	     163 allocs/op
+BenchmarkLogViewRepeatedClear        	   21777	     63311 ns/op	   35360 B/op	     163 allocs/op
+BenchmarkLogViewDecorateMarkers/markers_0         	28058017	        21.55 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLogViewDecorateMarkers/markers_0         	55196120	        12.71 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLogViewDecorateMarkers/markers_0         	56144274	        13.65 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLogViewDecorateMarkers/markers_100       	23719272	        21.82 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLogViewDecorateMarkers/markers_100       	45496764	        21.66 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLogViewDecorateMarkers/markers_100       	30565368	        31.73 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLogViewDecorateMarkers/markers_10000     	 6617520	        91.07 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLogViewDecorateMarkers/markers_10000     	 7075635	        74.35 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLogViewDecorateMarkers/markers_10000     	10418541	        62.62 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLogViewDecorateDenseMarkers              	   12963	     60538 ns/op	   59760 B/op	      12 allocs/op
+BenchmarkLogViewDecorateDenseMarkers              	   10000	     76917 ns/op	   59760 B/op	      12 allocs/op
+BenchmarkLogViewDecorateDenseMarkers              	   10000	     72254 ns/op	   59760 B/op	      12 allocs/op
+PASS
+ok  	github.com/gilbertoribeiro/process-compose-x	29.211s
