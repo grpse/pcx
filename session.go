@@ -14,18 +14,18 @@ import (
 )
 
 type Session struct {
-	cfg        *Config
-	peekPane   string // the output pane beside the TUI
-	cmdPane    string // M's command-list pane below it
-	debugPane  string // D's internal diagnostics pane below the TUI
-	debugFile  *os.File
-	clientPane string
-	requests   chan managerRequest
-	backend    herdrBackend
-	views      herdrBackend
-	tmuxViews  bool
-	peekFile   string
-	lastOutput string
+	cfg         *Config
+	peekPane    string // the output pane beside the TUI
+	cmdPane     string // M's command-list pane below it
+	debugPane   string // D's internal diagnostics pane below the TUI
+	debugFile   *os.File
+	clientPane  string
+	requests    chan managerRequest
+	backend     herdrBackend
+	views       herdrBackend
+	multiplexer string
+	peekFile    string
+	lastOutput  string
 }
 
 type managerRequest struct {
@@ -52,10 +52,22 @@ func NewSession(c *Config) *Session {
 		s.views = currentHerdrBackend()
 	}
 	// Prefer the enclosing multiplexer unless explicitly overridden.
-	multiplexer := os.Getenv("PCX_MULTIPLEXER")
-	s.tmuxViews = multiplexer == "tmux" || (multiplexer == "" && os.Getenv("HERDR_ENV") != "1" && os.Getenv("TMUX") != "")
-	if s.tmuxViews {
+	s.multiplexer = os.Getenv("PCX_MULTIPLEXER")
+	if s.multiplexer == "" {
+		switch {
+		case os.Getenv("HERDR_ENV") == "1":
+			s.multiplexer = "herdr"
+		case os.Getenv("TMUX") != "":
+			s.multiplexer = "tmux"
+		case os.Getenv("REX_BLOCK") != "":
+			s.multiplexer = "rex"
+		}
+	}
+	switch s.multiplexer {
+	case "tmux":
 		s.clientPane = os.Getenv("TMUX_PANE")
+	case "rex":
+		s.clientPane = os.Getenv("REX_BLOCK")
 	}
 	s.debugf("manager created shell=%s client_pane=%s", executionShell(), s.clientPane)
 	go s.manage()

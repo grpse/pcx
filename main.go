@@ -41,7 +41,8 @@ its managed processes. A process already running some other way shows as
   -w <dir>, --workdir <dir> override every process working directory
   -y                       skip the confirmation on destructive commands
 
-Output views use the current Herdr or tmux session. Outside either, Herdr is the
+Output views use the current Herdr, tmux, or Rex session. In Rex, workspace
+creates a separate session. Outside a multiplexer, Herdr is the
 default; set PCX_MULTIPLEXER=tmux to use tmux. Set PCX_HERDR_SESSION to select
 a different named Herdr server.
 `

@@ -3,11 +3,11 @@
 A process manager for a catalog of dev commands, driven by a
 [process-compose](https://f1bonacc1.github.io/process-compose/)-style YAML file.
 Commands run in the background and keep running when you close the TUI.
-[Herdr](https://herdr.dev) or tmux opens a live tail only when you request a pane, tab,
+[Herdr](https://herdr.dev), tmux, or [Rex](https://www.superlogical.com/rex) opens a live tail only when you request a pane, tab,
 or workspace. Starting processes creates no multiplexer spaces or tabs.
 
 ```sh
-bash ./install.sh     # builds pcx into ~/.local/bin; Go required; Herdr 0.9.3+ or tmux optional for output views
+bash ./install.sh     # builds pcx into ~/.local/bin; Go required; Herdr 0.9.3+, tmux, or Rex optional for output views
 ```
 
 Using `bash` works even when a downloaded copy of `install.sh` is not marked
@@ -134,7 +134,7 @@ ignored.
 
 `l` is the quick look: one split on the right that re-points itself at whatever
 the cursor is on, so moving down the list scrubs through the output of each
-process. It needs pcx running inside Herdr or tmux, closes with `l` again, and closes when
+process. It needs pcx running inside Herdr, tmux, or Rex, closes with `l` again, and closes when
 the TUI quits.
 `M` toggles a second pane below that output listing the commands that starter
 actually launched (the live argv tree). It starts hidden; if peek is closed,
@@ -174,11 +174,19 @@ its output file, so an open tail continues following the replacement. These
 views display output; they do not send keyboard input to the managed command.
 `M` puts the command tree below the output.
 
-Inside Herdr or tmux, views use the current multiplexer and calling pane. Outside
-either, Herdr is the default; set `PCX_MULTIPLEXER=tmux` to create and attach
-a tmux session instead. Set `PCX_MULTIPLEXER=herdr` to select Herdr explicitly,
-and `PCX_HERDR_SESSION=<name>` to choose its output server. Process management
-and captured logs work without either multiplexer running or installed.
+Inside Herdr, tmux, or Rex, views use the current multiplexer and calling pane.
+In Rex, select a process and press `o` then `p` to split to the right without
+moving focus, or `o` then `t` to focus a new tab (a Rex window). The CLI
+equivalents are `pcx attach <name> --pane` and `pcx attach <name> --tab`.
+The workspace option creates a separate Rex session. Use the Rex session
+switcher to open it.
+
+pcx detects Rex through `REX_BLOCK` and uses the `rex` CLI on PATH. If multiple
+multiplexers are detected, pcx prefers Herdr, then tmux, then Rex. Override
+this with `PCX_MULTIPLEXER=rex`, `tmux`, or `herdr`. Outside a multiplexer,
+Herdr is the default. Set `PCX_MULTIPLEXER=tmux` to create and attach a tmux
+session or `PCX_HERDR_SESSION=<name>` to choose a Herdr output server.
+Process management and captured logs work without a multiplexer.
 
 ## Config
 

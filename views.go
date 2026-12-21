@@ -12,7 +12,11 @@ func (s *Session) paneExists(id string) bool {
 	if id == "" {
 		return false
 	}
-	if s.tmuxViews {
+	if s.multiplexer == "rex" {
+		_, err := rexOutput("block", "inspect", id)
+		return err == nil
+	}
+	if s.multiplexer == "tmux" {
 		return tmuxPaneExists(id)
 	}
 	return s.views.call(nil, "pane", "get", id) == nil
@@ -22,7 +26,13 @@ func (s *Session) splitCommand(target, direction, command string) (string, error
 	if target == "" {
 		return "", fmt.Errorf("this view needs pcx to run inside a supported multiplexer")
 	}
-	if s.tmuxViews {
+	if s.multiplexer == "rex" {
+		if direction == "down" {
+			direction = "below"
+		}
+		return rexCreate(s.cfg.Dir, command, "split", "-b", target, "--split", direction, "--focus=false")
+	}
+	if s.multiplexer == "tmux" {
 		return tmuxSplit(target, direction, s.cfg.Dir, command)
 	}
 	var created herdrCreated
@@ -83,7 +93,21 @@ func (s *Session) open(name, mode string) (*exec.Cmd, error) {
 		s.lastOutput, opened = id, true
 		return nil, nil
 	}
-	if s.tmuxViews {
+	if s.multiplexer == "rex" {
+		args := []string{"run", "-s", s.clientPane, "--label", name + " output"}
+		if mode == OpenWorkspace {
+			args = []string{"new", "--window", name + " output"}
+		} else if s.clientPane == "" {
+			return nil, fmt.Errorf("open a Rex pane or tab from inside Rex")
+		}
+		pane, err := rexCreate(s.cfg.Dir, command, args...)
+		if err != nil {
+			return nil, err
+		}
+		s.lastOutput, opened = pane, true
+		return nil, nil
+	}
+	if s.multiplexer == "tmux" {
 		cmd, pane, err := tmuxOpen(s.clientPane, mode, name, s.cfg.Dir, command)
 		if err != nil {
 			return nil, err
@@ -250,7 +274,11 @@ func (s *Session) debugClose() {
 }
 
 func (s *Session) closePane(id string) {
-	if s.tmuxViews {
+	if s.multiplexer == "rex" {
+		_, _ = rexOutput("block", "close", id)
+		return
+	}
+	if s.multiplexer == "tmux" {
 		_ = tmuxCall("kill-pane", "-t", id)
 		return
 	}

@@ -48,8 +48,8 @@ mv -f "$staged" "$bindir/pcx"
 
 echo "installed $bindir/pcx"
 
-if ! command -v herdr >/dev/null && ! command -v tmux >/dev/null; then
-	echo "warning: install Herdr or tmux to open live output views" >&2
+if ! command -v herdr >/dev/null && ! command -v tmux >/dev/null && ! command -v rex >/dev/null; then
+	echo "warning: install Herdr, tmux, or Rex to open live output views" >&2
 fi
 
 case ":$PATH:" in
