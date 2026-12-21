@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	_ "embed"
 	"errors"
 	"flag"
 	"fmt"
@@ -29,6 +30,7 @@ const usage = `pcx - Herdr-backed process manager
                            tab, open a new tab, or create an output workspace
                            (default). Outside a multiplexer, all three attach.
   pcx kill                 kill all managed processes and forget the session
+  pcx shell-init bash      print the Bash integration for Rex and ble.sh
   pcx sessions             list pcx sessions and their config files
 
 Commands run detached without creating multiplexer spaces or tabs. A multiplexer
@@ -47,7 +49,15 @@ default; set PCX_MULTIPLEXER=tmux to use tmux. Set PCX_HERDR_SESSION to select
 a different named Herdr server.
 `
 
+//go:embed pcx.bash
+var bashIntegration string
+
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "shell-init" && os.Args[2] == "bash" {
+		fmt.Print(bashIntegration)
+		return
+	}
+
 	fs := flag.NewFlagSet("pcx", flag.ExitOnError)
 	file := fs.String("f", "", "config file")
 	id := fs.String("n", "", "instance id (default: a hash of the config's contents)")

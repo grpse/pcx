@@ -18,6 +18,22 @@ chmod +x install.sh
 ./install.sh
 ```
 
+### Rex with ble.sh
+
+If resizing a Rex pane interrupts pcx or Bash warns about a missing process
+on quit, add this line after ble.sh loads in your interactive Bash startup
+file (usually `~/.bashrc` or `~/.bash_profile`):
+
+```bash
+eval "$(command pcx shell-init bash)"
+```
+
+Open a fresh Rex shell or run the line once in your current shell. It defines
+a Bash function that temporarily clears ble.sh's resize trap while pcx runs
+in Rex. pcx handles its own resize events. On return, the function restores
+the trap and preserves the exit status. An alias such as `alias spcx=pcx`
+uses the function. An absolute path to the binary bypasses it.
+
 ### macOS security
 
 The installer removes Gatekeeper's quarantine attribute from the `pcx` binary
