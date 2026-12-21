@@ -45,3 +45,31 @@ check_resize yes
 		t.Fatalf("%v: %s", err, out)
 	}
 }
+
+func TestBashLoadsLazyNVMBeforeLaunchingPCX(t *testing.T) {
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"pcx":  "node",
+		"node": "echo selected",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	script := bashIntegration + `
+set -eu
+tools=$1
+PATH=/usr/bin:/bin
+_lazy_load_nvm() {
+    unset -f node _lazy_load_nvm
+    export PATH="$tools:$PATH"
+}
+node() { _lazy_load_nvm; node "$@"; }
+pcx -f ../env-vars/process-compose.yaml -w .
+pcx up api
+`
+	cmd := exec.Command("bash", "--noprofile", "--norc", "-c", script, "bash", dir)
+	if out, err := cmd.CombinedOutput(); err != nil || string(out) != "selected\nselected\n" {
+		t.Fatalf("lazy nvm launch: %v: %s", err, out)
+	}
+}

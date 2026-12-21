@@ -18,10 +18,10 @@ chmod +x install.sh
 ./install.sh
 ```
 
-### Rex with ble.sh
+### Bash integration for Rex, ble.sh, and lazy nvm
 
-If resizing a Rex pane interrupts pcx or Bash warns about a missing process
-on quit, add this line after ble.sh loads in your interactive Bash startup
+If you use ble.sh in Rex or load nvm lazily, add this line after those
+tools are configured in your interactive Bash startup
 file (usually `~/.bashrc` or `~/.bash_profile`):
 
 ```bash
@@ -33,6 +33,12 @@ a Bash function that temporarily clears ble.sh's resize trap while pcx runs
 in Rex. pcx handles its own resize events. On return, the function restores
 the trap and preserves the exit status. An alias such as `alias spcx=pcx`
 uses the function. An absolute path to the binary bypasses it.
+
+If your `node` function calls `_lazy_load_nvm`, the integration calls that
+loader before starting pcx. This lets the first pcx invocation inherit the
+Node version chosen by nvm, even if you have not run Node in that shell yet.
+After upgrading pcx, run the line above again to refresh the function.
+Verify that `type -t pcx` prints `function`.
 
 ### macOS security
 
