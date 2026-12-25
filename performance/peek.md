@@ -137,3 +137,13 @@ These microbenchmarks exclude pane closure and terminal resizing.
 The initial slowdown in marker decoration did not persist. All three
 off-page marker cases remained allocation-free. Switch varied by one
 allocation in the repeat and was unchanged in the initial comparison.
+
+## Cross-worktree log lookup, 2026-12-23
+
+Compared [4414f30](results/2026-12-23-linux-amd64-workdir-before.txt) with
+[the lookup change](results/2026-12-23-linux-amd64-workdir-after.txt) using
+the command above on Linux 6.18.64 amd64, AMD EPYC 9V74, Go 1.24.6.
+Median time changes ranged from −12.8% to +10.0%. Median bytes and allocations
+per operation were unchanged except for Switch, down one byte and one allocation.
+These fixtures exercise the viewer after path selection. They exclude discovery
+of a process in another session.

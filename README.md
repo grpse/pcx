@@ -243,6 +243,8 @@ session, so the same config can manage multiple worktrees. An explicit `-n`
 selects the exact session name and should be unique for each worktree. External
 process detection matches command lines across working directories; identical
 commands in separate worktrees can therefore refer to the same process.
+If another pcx session started that process, you can use peek (`l`), output
+(`o`), `pcx logs`, and `pcx attach` from either worktree while it runs.
 
 See `examples/` for a full catalog and a demo you can run.
 

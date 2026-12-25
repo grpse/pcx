@@ -246,7 +246,7 @@ func (m model) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if cur.proc == "" {
 			break
 		}
-		if w, ok := m.wins[cur.proc]; !ok || w.External {
+		if capturedLog(m.wins[cur.proc]) == "" {
 			m.status = cur.proc + ": no captured output — not started by pcx"
 			break
 		}
@@ -476,7 +476,7 @@ func (m *model) procLine(p *Proc) string {
 		cpu, rss := totals(m.table, w.PID)
 		n := len(descendants(m.table, w.PID))
 		style := green
-		if w.External { // ours to manage, but not ours to show output for
+		if w.External {
 			style = yellow
 		}
 		return bold.Render(name) + style.Render(fmt.Sprintf("%-14s", w.Status())) +

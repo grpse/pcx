@@ -8,6 +8,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
 )
 
 func TestWorkDirOverrideAndSessionIsolation(t *testing.T) {
@@ -67,7 +69,7 @@ func TestManagedCommandDetectedAcrossWorkdirs(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	firstDir, secondDir := t.TempDir(), t.TempDir()
-	command := "exec sleep 300 # pcx-cross-workdir-test"
+	command := "echo from-first-worktree; exec sleep 300 # pcx-cross-workdir-test"
 	load := func(dir, description string) *Config {
 		path := filepath.Join(dir, "process-compose.yml")
 		content := "processes:\n  worker:\n    command: '  " + command + "  '\n    description: " + description + "\n"
@@ -100,6 +102,28 @@ func TestManagedCommandDetectedAcrossWorkdirs(t *testing.T) {
 	found := second.Windows()["worker"]
 	if !found.External || found.PID != owned.PID || found.LockPath != lock {
 		t.Fatalf("second workdir did not detect managed process: %+v, want PID %d", found, owned.PID)
+	}
+	m := model{wins: map[string]Window{"worker": found}, rows: []row{{proc: "worker"}}}
+	next, _ := m.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'o'}})
+	if next.(model).asking == nil {
+		t.Fatalf("output menu unavailable: %s", next.(model).status)
+	}
+	// The runner can publish its PID before it copies the first output.
+	waitUntil(t, func() bool {
+		data, err := os.ReadFile(owned.LogPath)
+		return err == nil && strings.Contains(string(data), "from-first-worktree")
+	})
+	output, err := second.Logs("worker", 10)
+	if err != nil || !strings.Contains(output, "from-first-worktree") {
+		t.Fatalf("cross-workdir logs = %q, error %v", output, err)
+	}
+	_, path, err := second.viewCommand("worker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var view viewSpec
+	if err := readJSON(path, &view); err != nil || view.LogPath != owned.LogPath {
+		t.Fatalf("cross-workdir view = %+v, error %v, want %s", view, err, owned.LogPath)
 	}
 	if msg := second.Start("worker"); !strings.Contains(msg, "already running") {
 		t.Fatalf("duplicate start: %s", msg)

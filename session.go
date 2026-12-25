@@ -165,7 +165,7 @@ type Window struct {
 	Dead      bool
 	ExitCode  int    // -1 when unknown
 	Signal    string // signal name that killed the process ("term"), empty when none
-	External  bool   // running outside our session; no captured output
+	External  bool   // running outside our session
 	Queued    bool   // waiting for a scheduling slot
 }
 

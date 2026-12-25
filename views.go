@@ -47,10 +47,14 @@ func (s *Session) splitCommand(target, direction, command string) (string, error
 }
 
 func (s *Session) viewCommand(name string) (string, string, error) {
-	w, ok := s.ownWindows()[name]
-	if !ok {
+	logPath := s.logPath(name)
+	if logPath == "" {
 		return "", "", fmt.Errorf("%s: no captured output — not started by pcx", name)
 	}
+	return s.logViewCommand(logPath)
+}
+
+func (s *Session) logViewCommand(logPath string) (string, string, error) {
 	dir, err := s.backend.stateDir()
 	if err != nil {
 		return "", "", err
@@ -61,7 +65,7 @@ func (s *Session) viewCommand(name string) (string, string, error) {
 	}
 	path := f.Name()
 	f.Close()
-	if err := writeJSON(path, viewSpec{LogPath: w.LogPath}); err != nil {
+	if err := writeJSON(path, viewSpec{LogPath: logPath}); err != nil {
 		return "", "", err
 	}
 	exe, err := os.Executable()
@@ -169,14 +173,14 @@ func (s *Session) peek(name string) error {
 	if s.clientPane == "" {
 		return fmt.Errorf("peek needs pcx to run inside a supported multiplexer")
 	}
-	w, ok := s.ownWindows()[name]
-	if !ok {
+	logPath := s.logPath(name)
+	if logPath == "" {
 		return fmt.Errorf("no captured output — not started by pcx")
 	}
 	if s.peeking() {
-		return writeJSON(s.peekFile, viewSpec{LogPath: w.LogPath})
+		return writeJSON(s.peekFile, viewSpec{LogPath: logPath})
 	}
-	command, path, err := s.viewCommand(name)
+	command, path, err := s.logViewCommand(logPath)
 	if err != nil {
 		return err
 	}

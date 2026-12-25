@@ -273,15 +273,44 @@ func (s *Session) start(name string) string {
 	}
 	return name + ": started"
 }
+
+// Resolve output on demand so refreshes don't read every session's run states.
+// A live external match takes precedence over a stopped local run.
+func (s *Session) logPath(name string) string {
+	wins := s.ownWindows()
+	if w, ok := wins[name]; !ok || w.Dead {
+		s.external(psTable(), wins)
+	}
+	return capturedLog(wins[name])
+}
+
+func capturedLog(w Window) string {
+	if !w.External {
+		return w.LogPath
+	}
+	// Names can differ across configs. Only borrow the log of the live PID,
+	// leaving the owning session's process and restart state alone.
+	records, _ := processSessions()
+	for _, record := range records {
+		for _, run := range record.Runs {
+			var state runState
+			if readJSON(run.StatePath, &state) == nil && !state.Dead && state.PID == w.PID {
+				return run.LogPath
+			}
+		}
+	}
+	return ""
+}
+
 func (s *Session) logs(name string, lines int) (string, error) {
 	if lines <= 0 {
 		return "", fmt.Errorf("logs: line count must be positive")
 	}
-	w, ok := s.ownWindows()[name]
-	if !ok {
+	path := s.logPath(name)
+	if path == "" {
 		return "", fmt.Errorf("%s: no captured output — not started by pcx", name)
 	}
-	out, _, err := readTail(w.LogPath, lines)
+	out, _, err := readTail(path, lines)
 	if err != nil {
 		return "", err
 	}

@@ -536,6 +536,9 @@ func TestExternalProcessIsAdopted(t *testing.T) {
 	if w.Status() != "external" {
 		t.Fatalf("status: %q", w.Status())
 	}
+	if _, err := s.Logs("outsider", 10); err == nil || !strings.Contains(err.Error(), "no captured output") {
+		t.Fatalf("unexpected log result for unmanaged process: %v", err)
+	}
 	if msg := s.Start("outsider"); !strings.Contains(msg, "outside pcx") {
 		t.Fatalf("start should refuse a second copy, got %q", msg)
 	}
